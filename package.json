@@ -4,5 +4,14 @@
   "version": "1.0.0",
   "scripts": {
     "sync:ios": "node scripts/sync-ios.mjs && npx cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/browser": "^8.0.5",
+    "@capacitor/core": "^8.5.3",
+    "@capacitor/ios": "^8.5.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.5.3"
   }
 }
