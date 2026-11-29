@@ -1577,9 +1577,14 @@ const round = (n, d = 0) => { const f = 10 ** d; return Math.round((Number(n) ||
 // point they're read, then treated the same as everything else.
 const LB_PER_KG = 0.453592;
 function weightUnitLabel() { return state.profile?.weight_unit === 'kg' ? 'kg' : 'lb'; }
-function toDisplayWeight(lb, d = 0) {
+// d omitted: round to 2 decimals without forcing them - a whole number
+// still displays whole, but a real decimal (62.5 lb, a 2.5kg-plate 22.5kg)
+// is never silently rounded away. Callers that want a FIXED decimal
+// count (bodyweight trends, volume totals, etc.) still pass d explicitly.
+function toDisplayWeight(lb, d) {
   const unit = weightUnitLabel();
-  const value = unit === 'kg' ? round((Number(lb) || 0) * LB_PER_KG, d) : round(lb, d);
+  const raw = unit === 'kg' ? (Number(lb) || 0) * LB_PER_KG : (Number(lb) || 0);
+  const value = d != null ? round(raw, d) : Math.round(raw * 100) / 100;
   return { value, unit };
 }
 function fromDisplayWeight(displayValue) {
