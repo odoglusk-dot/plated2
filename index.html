@@ -3894,9 +3894,9 @@ function onPlusTileTap(key) {
   closePlusSheet();
   if (key === 'food') { logSubTab = 'ai'; renderLogTab(); setActiveTab('log'); }
   else if (key === 'set') {
-    // The fast path (mockup 3b): a dedicated picker + single-exercise
-    // quick-log screen, not the full quick-workout/overview flow - but it
-    // logs into the same liveWorkoutSession (same autosave, rest timer, PRs).
+    // The fast path (mockup 3b): a dedicated picker that jumps straight
+    // into the same exercise detail screen every other entry point uses -
+    // it logs into the same liveWorkoutSession (same autosave, rest timer, PRs).
     plusLogSetMode = 'pick';
     plusLogSetSearch = '';
     startLiveWorkoutTicker();
@@ -10445,14 +10445,11 @@ let liveWorkoutScreen = null;
 let liveWorkoutElapsedTickerId = null;
 
 // The "+" sheet's fast Set-logging path (mockup 3b): a dedicated picker
-// (search / today's workout / recent) plus a single-exercise quick-log
-// screen with steppers instead of typed fields, layered on top of
-// whatever liveWorkoutScreen state already is - it logs into the same
-// liveWorkoutSession as the full flow (shared autosave, rest timer, PRs).
-// null = not showing; 'pick' = the picker; 'quick' = the quick-log screen
-// for plusLogSetExerciseIdx.
+// (search / today's workout / recent), landing in the same full exercise
+// detail screen every other entry point uses (liveWorkoutScreen = idx) -
+// it logs into the same liveWorkoutSession as every other flow (shared
+// autosave, rest timer, PRs). null = not showing; 'pick' = the picker.
 let plusLogSetMode = null;
-let plusLogSetExerciseIdx = null;
 let plusLogSetSearch = '';
 
 // SMART PROGRAM batch, Phase 2 (mockup phone 1) — a plain-language page
@@ -10496,7 +10493,6 @@ function renderLiftsTab() {
   if (showSmartSwap) return smartSwapStep === 2 ? renderSmartSwapStep2(panel) : renderSmartSwapStep1(panel);
   updateScreenSheetTitle();
   if (plusLogSetMode === 'pick') return renderPlusLogSetPicker(panel);
-  if (plusLogSetMode === 'quick') return renderPlusLogSetQuick(panel, plusLogSetExerciseIdx);
   if (liveWorkoutScreen === 'start') return renderQuickWorkoutStart(panel);
   if (liveWorkoutScreen === 'overview') return renderWorkoutOverview(panel);
   if (typeof liveWorkoutScreen === 'number') return renderExerciseDetailScreen(panel, liveWorkoutScreen);
@@ -10726,129 +10722,22 @@ function renderPlsResults(panel) {
   $$('[data-pls-log]', panel).forEach((btn) => btn.addEventListener('click', () => plsStartLoggingExercise(btn.dataset.plsLog)));
 }
 
-// Reps are left blank by resetExerciseDetailInput() for the A2 screen
-// (typed fields, no baseline needed) - the steppers here need a starting
-// number to adjust from, so this backfills one only when still empty.
-function plsPrefillRepsIfEmpty(ex) {
-  if (exerciseDetailInput.reps) return;
-  const goal = computeDoubleProgressionGoal(ex.name, ex.repRangeString);
-  const lastSet = ex.setsLogged[ex.setsLogged.length - 1];
-  exerciseDetailInput.reps = goal ? String(goal.reps) : (lastSet ? String(lastSet.reps) : '8');
-}
-
+// The "+" button's picker and the Quick Workout picker both land in the
+// exact same place a workout-overview row does: the full exercise detail
+// screen (A2), never a second, stripped-down logging screen. There used
+// to be a separate steppers-only "quick log" screen here, reachable only
+// by +/- taps in fixed increments with no way to type an exact decimal
+// weight - the one, real logging screen now has a free-text weight field
+// (see logCurrentSet/exerciseDetailInput) everywhere a set gets logged.
 function plsStartLoggingExercise(name) {
   const def = exerciseDefFor(name);
   const idx = wlsAddExercise(name, { trackingType: def?.tracking || 'weight_reps', repRangeString: null });
   const ex = liveWorkoutSession.exercises[idx];
   resetExerciseDetailInput(ex);
-  plsPrefillRepsIfEmpty(ex);
-  plusLogSetExerciseIdx = idx;
-  plusLogSetMode = 'quick';
+  plusLogSetMode = null;
+  liveWorkoutScreen = idx;
   startLiveWorkoutTicker();
   renderLiftsTab();
-}
-
-function plsStepWeight(deltaDisplay) {
-  const current = Number(exerciseDetailInput.weight) || 0;
-  exerciseDetailInput.weight = String(Math.max(0, current + deltaDisplay));
-  renderLiftsTab();
-}
-function plsStepReps(delta) {
-  const current = Number(exerciseDetailInput.reps) || 0;
-  exerciseDetailInput.reps = String(Math.max(0, current + delta));
-  renderLiftsTab();
-}
-
-async function plsLogSetAndRefillReps(idx) {
-  await logCurrentSet(idx);
-  const ex = liveWorkoutSession?.exercises?.[idx];
-  if (ex && plusLogSetMode === 'quick') { plsPrefillRepsIfEmpty(ex); renderLiftsTab(); }
-}
-
-function renderPlusLogSetQuick(panel, idx) {
-  const ex = liveWorkoutSession?.exercises?.[idx];
-  if (!ex) { plusLogSetMode = 'pick'; renderPlusLogSetPicker(panel); return; }
-  const def = exerciseDefFor(ex.name);
-  const lastTime = lastTimeLabelFor(ex.name, true);
-  const rest = wlsRestTimeRemainingMs();
-  const restSecs = Math.ceil(rest / 1000);
-  const trackingType = ex.trackingType || def?.tracking || 'weight_reps';
-  const nextSetNum = ex.setsLogged.length + 1;
-  const weightStep = weightUnitLabel() === 'kg' ? 2.5 : 5;
-  const supportsSteppers = trackingType === 'weight_reps' || trackingType === 'bodyweight_reps';
-
-  panel.innerHTML = `
-    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:0.5rem;">
-      <button class="btn btn-sm btn-ghost" id="plsBackBtn">&#8249; Back</button>
-      <button class="btn-link" id="plsOpenFullBtn" style="text-transform:none;text-decoration:underline;font-size:1rem;">Open full workout</button>
-    </div>
-    <div class="card">
-      <div class="row" style="align-items:flex-start;gap:0.75rem;">
-        ${exerciseMuscleMapSvg(def, 'body-map-compact--header')}
-        <div style="flex:1;">
-          <h3 style="margin:0 0 0.2rem;">${esc(ex.name)}</h3>
-          ${lastTime ? `<div class="muted small">Last: ${esc(lastTime.label)}</div>` : `<div class="muted small">First time logging this one</div>`}
-          ${goalLineHtml(ex)}
-        </div>
-      </div>
-
-      ${supportsSteppers ? `
-      <div class="card" style="margin-top:0.6rem;background:var(--bg);box-shadow:none;">
-        <div class="row" style="justify-content:space-around;text-align:center;">
-          ${trackingType === 'weight_reps' ? `
-          <div>
-            <div class="muted small">Weight</div>
-            <div class="row" style="gap:0.5rem;align-items:center;margin-top:0.25rem;justify-content:center;">
-              <button class="chip" id="plsWeightMinus">&minus;</button>
-              <span class="display" style="min-width:2.5em;text-align:center;">${esc(exerciseDetailInput.weight || '0')}</span>
-              <button class="chip" id="plsWeightPlus">+</button>
-            </div>
-          </div>` : ''}
-          <div>
-            <div class="muted small">Reps</div>
-            <div class="row" style="gap:0.5rem;align-items:center;margin-top:0.25rem;justify-content:center;">
-              <button class="chip" id="plsRepsMinus">&minus;</button>
-              <span class="display" style="min-width:2.5em;text-align:center;">${esc(exerciseDetailInput.reps || '0')}</span>
-              <button class="chip" id="plsRepsPlus">+</button>
-            </div>
-          </div>
-        </div>
-        <button class="btn btn-gold" id="plsLogSetBtn" style="width:100%;margin-top:0.75rem;">Log set ${nextSetNum}</button>
-      </div>` : `<div class="muted small" style="margin-top:0.6rem;">This exercise type isn't supported in the quick-log view yet &mdash; use "Open full workout" above to log it.</div>`}
-
-      ${ex.setsLogged.length ? exerciseSetsTableHtml(ex, def, true) : ''}
-
-      <div class="row" style="justify-content:flex-end;margin-top:0.6rem;">
-        <button class="btn btn-sm btn-ghost" id="plsTodayToggleBtn">Today's lifts ${exerciseDetailTodayExpanded ? '▲' : '▼'}</button>
-      </div>
-      ${exerciseDetailTodayExpanded ? `<div style="margin-top:0.2rem;">${todaysOtherLiftsHtml(ex.name)}</div>` : ''}
-    </div>
-
-    ${rest > 0 ? `
-    <div class="rest-timer-bar">
-      <span class="mono">⏱ Rest ${Math.floor(restSecs / 60)}:${String(restSecs % 60).padStart(2, '0')}</span>
-      <button class="btn btn-sm btn-ghost" id="plsRestPlus15Btn">+15s</button>
-      <button class="btn btn-sm btn-ghost" id="plsRestSkipBtn">Skip</button>
-    </div>` : ''}
-  `;
-
-  $('#plsBackBtn').addEventListener('click', () => { plusLogSetMode = 'pick'; plusLogSetSearch = ''; renderLiftsTab(); });
-  $('#plsTodayToggleBtn').addEventListener('click', () => { exerciseDetailTodayExpanded = !exerciseDetailTodayExpanded; todaysLiftsRemoveConfirm = null; renderLiftsTab(); });
-  wireTodaysOtherLiftsEvents(panel);
-  wireGoalLineEvents(panel, ex);
-  $('#plsOpenFullBtn').addEventListener('click', () => {
-    plusLogSetMode = null;
-    liveWorkoutScreen = idx;
-    resetExerciseDetailInput(ex);
-    renderLiftsTab();
-  });
-  $('#plsWeightMinus')?.addEventListener('click', () => plsStepWeight(-weightStep));
-  $('#plsWeightPlus')?.addEventListener('click', () => plsStepWeight(weightStep));
-  $('#plsRepsMinus')?.addEventListener('click', () => plsStepReps(-1));
-  $('#plsRepsPlus')?.addEventListener('click', () => plsStepReps(1));
-  $('#plsLogSetBtn')?.addEventListener('click', () => plsLogSetAndRefillReps(idx));
-  $('#plsRestPlus15Btn')?.addEventListener('click', () => { wlsStartRestTimer(Math.ceil(wlsRestTimeRemainingMs() / 1000) + 15); renderLiftsTab(); });
-  $('#plsRestSkipBtn')?.addEventListener('click', () => { wlsClearRestTimer(); renderLiftsTab(); });
 }
 
 function quickWorkoutRepeatDay(date) {
@@ -10976,6 +10865,8 @@ let exerciseDetailInput = { weight: '', reps: '', distance: '', durationSeconds:
 let exerciseDetailCueExpanded = false;
 let exerciseDetailTodayExpanded = false; // "Today's lifts" disclosure - what else got logged today, shown without leaving this exercise
 let exerciseDetailJustFinished = false; // shows the PR/estimated-max summary in place of the sets table right after the last set
+let editingLiveSetIndex = null; // index into ex.setsLogged being edited inline, or null
+let editingLiveSetForm = { weight: '', reps: '' };
 
 function resetExerciseDetailInput(ex) {
   const lastSet = ex.setsLogged[ex.setsLogged.length - 1];
@@ -10994,6 +10885,7 @@ function resetExerciseDetailInput(ex) {
   todaysLiftsRemoveConfirm = null;
   goalOverrideEditing = false;
   exerciseDetailJustFinished = false;
+  editingLiveSetIndex = null;
 }
 
 // Today's lifts other than the one currently being logged - pulled from
@@ -11125,7 +11017,7 @@ function renderExerciseDetailScreen(panel, idx) {
         </div>
       </div>
 
-      ${exerciseDetailJustFinished ? exerciseFinishedSummaryHtml(ex) : exerciseSetsTableHtml(ex, def)}
+      ${exerciseDetailJustFinished ? exerciseFinishedSummaryHtml(ex) : exerciseSetsTableHtml(ex, def, false, idx)}
 
       ${supersetPartners.map((partner) => `<div style="margin-top:0.75rem;padding-top:0.75rem;border-top:1px solid var(--border);">
         <strong class="small">${esc(partner.name)}</strong>
@@ -11193,6 +11085,75 @@ function renderExerciseDetailScreen(panel, idx) {
   if (swapBtn) swapBtn.addEventListener('click', () => openSmartSwap(ex.name));
   const nextBtn = $('#exNextExerciseBtn', panel);
   if (nextBtn) nextBtn.addEventListener('click', () => goToNextExercise(idx));
+  $$('[data-live-set-edit]', panel).forEach((row) => row.addEventListener('click', () => openLiveSetEdit(ex, Number(row.dataset.liveSetEdit))));
+  const liveSetWeightInput = $('#liveSetEditWeight', panel);
+  if (liveSetWeightInput) liveSetWeightInput.addEventListener('input', (e) => { editingLiveSetForm.weight = e.target.value; });
+  const liveSetRepsInput = $('#liveSetEditReps', panel);
+  if (liveSetRepsInput) liveSetRepsInput.addEventListener('input', (e) => { editingLiveSetForm.reps = e.target.value; });
+  const liveSetSaveBtn = $('#liveSetEditSaveBtn', panel);
+  if (liveSetSaveBtn) liveSetSaveBtn.addEventListener('click', () => saveLiveSetEdit(idx));
+  const liveSetCancelBtn = $('#liveSetEditCancelBtn', panel);
+  if (liveSetCancelBtn) liveSetCancelBtn.addEventListener('click', () => { editingLiveSetIndex = null; renderLiftsTab(); });
+  const liveSetRemoveBtn = $('#liveSetEditRemoveBtn', panel);
+  if (liveSetRemoveBtn) liveSetRemoveBtn.addEventListener('click', () => removeLiveSet(idx));
+}
+
+// Opens inline edit for one already-logged set of the exercise currently
+// being viewed (phone-native "tap to fix a typo" - never touches a past
+// session's own saved row, only today's still-open live session).
+function openLiveSetEdit(ex, i) {
+  const s = ex.setsLogged[i];
+  if (!s) return;
+  editingLiveSetIndex = i;
+  editingLiveSetForm = { weight: s.weight != null ? String(toDisplayWeight(s.weight).value) : '', reps: String(s.reps) };
+  renderLiftsTab();
+}
+
+// Reps are this one set's own; weight is shared across the whole
+// exercise for the day (reset-schema.sql: lifts.weight is one value per
+// exercise per day, not per set) - editing it here cascades to every
+// set already logged today for this exercise so the stored row and what
+// every set's own weight field says never drift apart.
+async function saveLiveSetEdit(idx) {
+  const session = liveWorkoutSession;
+  const ex = session?.exercises?.[idx];
+  const s = ex?.setsLogged?.[editingLiveSetIndex];
+  if (!s) { editingLiveSetIndex = null; renderLiftsTab(); return; }
+  const trackingType = ex.trackingType || exerciseDefFor(ex.name)?.tracking || 'weight_reps';
+  const newReps = Number(editingLiveSetForm.reps);
+  if (!newReps) return;
+  s.reps = newReps;
+  if (trackingType === 'distance_time') s.distance = editingLiveSetForm.distance ?? s.distance;
+  if (trackingType === 'weight_reps' || trackingType === 'bodyweight_reps') {
+    const newWeight = fromDisplayWeight(editingLiveSetForm.weight);
+    if (editingLiveSetForm.weight !== '' && !Number.isNaN(newWeight)) {
+      ex.weight = newWeight;
+      ex.setsLogged.forEach((set) => { set.weight = newWeight; });
+    }
+  }
+  editingLiveSetIndex = null;
+  wlsSave(session);
+  renderLiftsTab();
+  await wlsSyncExercise(idx);
+}
+
+async function removeLiveSet(idx) {
+  const session = liveWorkoutSession;
+  const ex = session?.exercises?.[idx];
+  if (!ex || editingLiveSetIndex == null) return;
+  ex.setsLogged.splice(editingLiveSetIndex, 1);
+  editingLiveSetIndex = null;
+  wlsSave(session);
+  renderLiftsTab();
+  if (ex.setsLogged.length) {
+    await wlsSyncExercise(idx);
+  } else if (ex.liftRowId) {
+    // The last set for this exercise today was just removed - nothing
+    // left to sync, so the row itself goes rather than left as a 0-set
+    // ghost that would still count in today's totals.
+    const { error } = await supabase.from('lifts').delete().eq('id', ex.liftRowId);
+    if (!error) { ex.liftRowId = null; wlsSave(session); await loadLifts(); renderDashboard(); }
+  }
 }
 
 function lastTimeIsPr(name) {
@@ -11203,14 +11164,38 @@ function lastTimeIsPr(name) {
   return !!todayBest && (!priorBest || todayBest.weight > priorBest.weight);
 }
 
-function exerciseSetsTableHtml(ex, def, compact) {
+// Each logged set is tap-to-edit (reps, and - since this schema stores one
+// weight per exercise per day, not per set, see reset-schema.sql - a
+// weight edit cascades to every set already logged today for this
+// exercise, keeping that invariant intact rather than drifting out of
+// sync with it). Only the exercise currently being logged gets this
+// (compact=true, the superset partner's stacked table, stays read-only).
+function exerciseSetsTableHtml(ex, def, compact, idx) {
   const trackingType = ex.trackingType || def?.tracking || 'weight_reps';
-  const rows = ex.setsLogged.map((s, i) => `
-    <div class="row mono" style="justify-content:space-between;padding:0.3rem 0;">
+  const rows = ex.setsLogged.map((s, i) => {
+    if (!compact && editingLiveSetIndex === i) {
+      return `<div style="padding:0.3rem 0;">
+        <div class="row" style="align-items:center;gap:0.4rem;">
+          <span class="muted mono">${i + 1}</span>
+          ${trackingType === 'time' ? `<input class="input mono" id="liveSetEditReps" type="number" placeholder="Seconds" value="${esc(editingLiveSetForm.reps)}" style="width:80px;">`
+            : trackingType === 'bodyweight_reps' ? `<input class="input mono" id="liveSetEditReps" type="number" placeholder="Reps" value="${esc(editingLiveSetForm.reps)}" style="width:70px;">`
+            : trackingType === 'distance_time' ? `<input class="input mono" id="liveSetEditReps" type="number" placeholder="Seconds" value="${esc(editingLiveSetForm.reps)}" style="width:80px;">`
+            : `<input class="input mono" id="liveSetEditWeight" type="number" placeholder="Weight" value="${esc(editingLiveSetForm.weight)}" style="width:80px;">
+               <input class="input mono" id="liveSetEditReps" type="number" placeholder="Reps" value="${esc(editingLiveSetForm.reps)}" style="width:70px;">`}
+        </div>
+        <div class="row" style="gap:0.4rem;margin-top:0.3rem;padding-left:1.4rem;">
+          <button class="chip" id="liveSetEditSaveBtn">Save</button>
+          <button class="chip" id="liveSetEditCancelBtn">Cancel</button>
+          <button class="chip" id="liveSetEditRemoveBtn" style="color:var(--danger);">Remove</button>
+        </div>
+      </div>`;
+    }
+    return `<div class="row mono" style="justify-content:space-between;padding:0.3rem 0;${compact ? '' : 'cursor:pointer;'}" ${compact ? '' : `data-live-set-edit="${i}"`}>
       <span class="muted">${i + 1}</span>
       ${trackingType === 'time' ? `<span>${s.reps}s</span>` : trackingType === 'bodyweight_reps' ? `<span>${s.reps} reps</span>` : trackingType === 'distance_time' ? `<span>${s.distance ?? ''} / ${s.reps}s</span>` : `<span>${toDisplayWeight(s.weight).value} × ${s.reps}</span>`}
-      <span>✓</span>
-    </div>`).join('');
+      <span>${compact ? '✓' : '✓ <span class="muted" style="text-decoration:underline;font-size:0.8em;">edit</span>'}</span>
+    </div>`;
+  }).join('');
   const nextSetNum = ex.setsLogged.length + 1;
   // The log-set button lives inline here, next to the inputs it commits -
   // not pinned to the bottom of the screen, where the on-screen keyboard
