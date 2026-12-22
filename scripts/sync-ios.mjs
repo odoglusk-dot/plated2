@@ -21,6 +21,9 @@ const FILES = [
   'index.html', 'manifest.json',
   'privacy.html', 'terms.html', 'support.html', 'auth-callback.html',
   'wake-word.js', 'speech-interface.js',
+  // Landing screen's screenshot row (#landingScreen) - shown on native too,
+  // for any session-less user (signed out, fresh install), not just on web.
+  'screenshot-dashboard.png', 'screenshot-log.png', 'screenshot-training.png',
 ];
 // vendor/ holds the self-hosted JS bundles and font files (pre-launch fix —
 // see vendor/README.md) that used to be loaded live from esm.sh/jsdelivr/
