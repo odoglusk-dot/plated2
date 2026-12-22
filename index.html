@@ -477,6 +477,16 @@
     border-radius: 28px 28px 0 0; padding: 0.7rem 1rem calc(1.75rem + env(safe-area-inset-bottom, 0px));
     box-shadow: 0 -14px 30px rgba(0,0,0,.22); max-height: 80vh; overflow-y: auto; }
   .plus-sheet-handle { width: 40px; height: 5px; border-radius: 9px; background: var(--border); margin: 0 auto 0.9rem; }
+  /* The Why sheet must open from WITHIN the Lifts tab's own full-screen
+     "as-sheet" overlay (z-index 38, e.g. the A2 exercise screen) as well
+     as from a plain tab - .plus-sheet/.plus-backdrop's own z-index (37/36)
+     sits below that, so these two need an explicit override rather than
+     raising the shared class (which would also affect the unrelated +
+     button sheet, opened only from plain tabs today). */
+  #whySheet { z-index: 51; }
+  #whyBackdrop { z-index: 50; }
+  #missedSheet, #welcomeBackSheet { z-index: 51; }
+  #missedBackdrop, #welcomeBackBackdrop { z-index: 50; }
   .plus-log-field { border: 1px solid var(--border); background: var(--surface); border-radius: 14px;
     padding: 0.8rem 0.9rem; display: flex; align-items: center; gap: 0.6rem; }
   .plus-log-field input { flex: 1; border: none; background: transparent; outline: none; font: inherit; color: var(--text); }
@@ -905,6 +915,18 @@
   .day-dots i { width: 1.6rem; height: 0.44rem; border-radius: 0.27rem; background: #DAD5C8; display: block; font-style: normal; }
   .day-dots i.dd-done { background: var(--accent); }
   .day-dots i.dd-next { background: var(--gold); }
+
+  /* Week dots (block view, phone 2): one per week of the block. The
+     deload (last) week always renders dashed/outlined rather than
+     filled, so it reads as structurally different at a glance; its
+     border color still reflects done/current/upcoming like the rest. */
+  .wk-dots { display: flex; gap: 0.28rem; margin: 0.5rem 0 0; }
+  .wk-dots i { flex: 1; height: 0.44rem; border-radius: 0.27rem; background: #DAD5C8; display: block; font-style: normal; box-sizing: border-box; }
+  .wk-dots i.wk-dot-done { background: var(--accent); }
+  .wk-dots i.wk-dot-current { background: var(--gold); }
+  .wk-dots i.wk-dot-deload { background: transparent; border: 0.14rem dashed var(--text-dim); }
+  .wk-dots i.wk-dot-deload.wk-dot-done { border-color: var(--accent); }
+  .wk-dots i.wk-dot-deload.wk-dot-current { border-color: var(--gold); }
 
   /* Dark hero card (used for the active-program summary) - mockup
      linear-gradient(160deg,#25272C,#17181B), radius 18px x1.4234 -> 26px. */
@@ -1442,6 +1464,17 @@
        — hidden on You and while any sheet is open (see updateFabVisibility()). -->
   <div class="plus-sheet hidden" id="plusSheet"></div>
   <div class="plus-backdrop hidden" id="plusBackdrop"></div>
+  <!-- Shared Why sheet (SMART PROGRAM + goals batches) — one reusable
+       evidence bottom sheet, every "Why?" link across both features opens
+       this same element rather than each building its own. -->
+  <div class="plus-sheet hidden" id="whySheet"></div>
+  <div class="plus-backdrop hidden" id="whyBackdrop"></div>
+  <!-- Missed-session sheet (SMART PROGRAM batch, phone 5) -->
+  <div class="plus-sheet hidden" id="missedSheet"></div>
+  <div class="plus-backdrop hidden" id="missedBackdrop"></div>
+  <!-- Welcome-back sheet (SMART PROGRAM batch, phone 6) -->
+  <div class="plus-sheet hidden" id="welcomeBackSheet"></div>
+  <div class="plus-backdrop hidden" id="welcomeBackBackdrop"></div>
   <button class="plus-fab" id="plusFab" aria-label="Log anything">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
   </button>
@@ -1593,9 +1626,14 @@ const round = (n, d = 0) => { const f = 10 ** d; return Math.round((Number(n) ||
 // point they're read, then treated the same as everything else.
 const LB_PER_KG = 0.453592;
 function weightUnitLabel() { return state.profile?.weight_unit === 'kg' ? 'kg' : 'lb'; }
-function toDisplayWeight(lb, d = 0) {
+// d omitted: round to 2 decimals without forcing them - a whole number
+// still displays whole, but a real decimal (62.5 lb, a 2.5kg-plate 22.5kg)
+// is never silently rounded away. Callers that want a FIXED decimal
+// count (bodyweight trends, volume totals, etc.) still pass d explicitly.
+function toDisplayWeight(lb, d) {
   const unit = weightUnitLabel();
-  const value = unit === 'kg' ? round((Number(lb) || 0) * LB_PER_KG, d) : round(lb, d);
+  const raw = unit === 'kg' ? (Number(lb) || 0) * LB_PER_KG : (Number(lb) || 0);
+  const value = d != null ? round(raw, d) : Math.round(raw * 100) / 100;
   return { value, unit };
 }
 function fromDisplayWeight(displayValue) {
@@ -3905,9 +3943,9 @@ function onPlusTileTap(key) {
   closePlusSheet();
   if (key === 'food') { logSubTab = 'ai'; renderLogTab(); setActiveTab('log'); }
   else if (key === 'set') {
-    // The fast path (mockup 3b): a dedicated picker + single-exercise
-    // quick-log screen, not the full quick-workout/overview flow - but it
-    // logs into the same liveWorkoutSession (same autosave, rest timer, PRs).
+    // The fast path (mockup 3b): a dedicated picker that jumps straight
+    // into the same exercise detail screen every other entry point uses -
+    // it logs into the same liveWorkoutSession (same autosave, rest timer, PRs).
     plusLogSetMode = 'pick';
     plusLogSetSearch = '';
     startLiveWorkoutTicker();
@@ -3918,6 +3956,299 @@ function onPlusTileTap(key) {
 }
 $('#plusFab').addEventListener('click', openPlusSheet);
 $('#plusBackdrop').addEventListener('click', closePlusSheet);
+
+// ══════════════════════════════════════════════════════════════════════
+// SHARED WHY SHEET — SMART PROGRAM batch Phase 7 (built here, ahead of
+// its own phase, since Phase 2's goal line already needs a working "Why?"
+// link). One reusable bottom sheet backing every evidence citation across
+// this batch (and the goals batch too, once merged — see
+// docs/smart-program-audit.md's note on reconciling the two
+// EVIDENCE_CONFIG objects by key at that point).
+// ══════════════════════════════════════════════════════════════════════
+// Wording transcribed verbatim from the spec - do not strengthen, round,
+// or add a number that isn't there. verified:false on every citation is
+// required: a human (Owen) checks each one against the paper abstract
+// before it ships as verified - never flip one to true from this session.
+// See scripts/lint-evidence-smart-program.mjs for the build-time check
+// enforcing both this and the shared content rules (no "proven"/
+// guaranteed/promised-result wording, no percent/effect-size figure
+// outside citations[].finding, every non-limited entry needs a real
+// citation, "limited" always displays as "Limited evidence").
+const EVIDENCE_CONFIG = {
+  deloading: {
+    title: 'Why deload?',
+    plainAnswer: 'A deload is a planned lighter week. Coaches generally agree it can help you stay consistent and lowers the chance of injury or overreaching.',
+    meansForYou: 'Our exact deload numbers (sets, weight, effort) are defaults, not from a study - experts agree on why to deload, just not on the precise amount.',
+    label: 'limited',
+    labelNote: 'expert consensus',
+    citations: [
+      { authors: 'Bell, Strafford, Coleman, Androulakis Korakakis, Nolan', year: '2023', journal: 'Sports Medicine - Open 9:87', finding: 'International Delphi consensus of 21 coaches. A deload is a period of reduced training stress; at least 70% agreed it can help adherence and reduce injury and overreaching. No agreed numbers; the authors call it under-researched.', verified: false },
+    ],
+    usedFor: ['block', 'deload_week'],
+  },
+  frequency: {
+    title: 'Does it matter which day you train a muscle?',
+    plainAnswer: 'Where you train it matters less than how many hard sets you get each week overall.',
+    meansForYou: 'That\'s why missing a specific day isn\'t treated as a failure here - the weekly total is what the targets care about, not which day each set happened on.',
+    label: 'moderate',
+    labelNote: 'muscle size; strength wasn\'t covered by this review',
+    citations: [
+      { authors: 'Grgic, Schoenfeld, Latella', year: '2019', journal: 'Journal of Science and Medicine in Sport 22(3):361-370', finding: 'Review: when weekly training volume is equated, training frequency had no pronounced effect on muscle gain.', verified: false },
+    ],
+    usedFor: ['missed_session'],
+  },
+  weekly_volume: {
+    title: 'How is weekly volume counted?',
+    plainAnswer: 'More weekly hard sets per muscle, up to a point, builds toward more muscle growth than fewer sets.',
+    meansForYou: 'The target band shown here reflects that relationship. The counting rule itself (primary muscle counts a full set, secondary counts half) is our own convention for keeping the math simple, not something a study measured directly.',
+    label: 'strong',
+    citations: [
+      { authors: 'Schoenfeld, Ogborn, Krieger', year: '2016', journal: 'Journal of Sports Sciences', finding: 'Meta-analysis; graded dose-response - each added weekly set per muscle linked to a small extra gain.', verified: false },
+    ],
+    usedFor: ['weekly_volume'],
+  },
+  double_progression_welcomeback_swap: {
+    title: 'Where do these numbers come from?',
+    plainAnswer: 'Standard coaching practice.',
+    meansForYou: 'No single study is cited for this one - it\'s a practical rule we use, not a research finding, which is why it\'s labeled Limited evidence.',
+    label: 'limited',
+    citations: [],
+    usedFor: ['progression', 'welcome_back', 'smart_swap'],
+  },
+};
+let whySheetOpenId = null;
+let whySheetCitationsExpanded = false;
+function whySheetEvidenceLabel(label) {
+  if (label === 'strong') return { text: 'Strong evidence', color: 'var(--success)' };
+  if (label === 'moderate') return { text: 'Moderate evidence', color: 'var(--accent)' };
+  return { text: 'Limited evidence', color: '#B08D52' };
+}
+function openWhySheet(evidenceId) {
+  whySheetOpenId = evidenceId;
+  whySheetCitationsExpanded = false;
+  renderWhySheet();
+  $('#whySheet').classList.remove('hidden');
+  $('#whyBackdrop').classList.remove('hidden');
+}
+function closeWhySheet() {
+  whySheetOpenId = null;
+  $('#whySheet').classList.add('hidden');
+  $('#whyBackdrop').classList.add('hidden');
+}
+function renderWhySheet() {
+  const entry = EVIDENCE_CONFIG[whySheetOpenId];
+  const sheet = $('#whySheet');
+  if (!entry || !sheet) return;
+  const badge = whySheetEvidenceLabel(entry.label);
+  sheet.innerHTML = `
+    <div class="plus-sheet-handle"></div>
+    <h3 style="margin:0 0 0.4rem;">${esc(entry.title)}</h3>
+    <span class="badge" style="background:${badge.color};color:#fff;">${esc(badge.text)}</span>
+    ${entry.labelNote ? `<p class="muted small" style="margin:0.3rem 0 0;">${esc(entry.labelNote)}</p>` : ''}
+    <p style="margin:0.6rem 0 0;">${esc(entry.plainAnswer)}</p>
+    <div class="card" style="background:var(--surface-2);margin-top:0.6rem;">
+      <p class="muted small" style="margin:0;">${esc(entry.meansForYou)}</p>
+    </div>
+    ${entry.citations.length ? `
+    <div style="border-left:3px solid var(--gold);padding-left:0.6rem;margin-top:0.6rem;">
+      ${entry.citations.map((c) => `<p class="muted small" style="margin:0 0 0.3rem;">${esc(c.authors)} (${esc(c.year)}), ${esc(c.journal)}${whySheetCitationsExpanded ? ` — ${esc(c.finding)}` : ''}</p>`).join('')}
+      <button class="btn-link" id="whySheetMoreBtn" style="text-transform:none;text-decoration:underline;">${whySheetCitationsExpanded ? 'Show less' : 'See full sources'}</button>
+    </div>` : `<p class="muted small" style="margin-top:0.6rem;font-style:italic;">No study cited for this one — see above.</p>`}
+    <button class="btn btn-block" id="whySheetCloseBtn" style="margin-top:0.9rem;">Close</button>
+  `;
+  const moreBtn = $('#whySheetMoreBtn', sheet);
+  if (moreBtn) moreBtn.addEventListener('click', () => { whySheetCitationsExpanded = !whySheetCitationsExpanded; renderWhySheet(); });
+  const closeBtn = $('#whySheetCloseBtn', sheet);
+  if (closeBtn) closeBtn.addEventListener('click', closeWhySheet);
+}
+$('#whyBackdrop').addEventListener('click', closeWhySheet);
+// Event delegation: any [data-why-open="<evidenceId>"] anywhere in the
+// app opens the sheet, with no per-screen wiring needed as new "Why?"
+// links get added across later phases.
+document.addEventListener('click', (e) => {
+  const trigger = e.target.closest('[data-why-open]');
+  if (trigger) openWhySheet(trigger.dataset.whyOpen);
+});
+
+// ── Missed session (SMART PROGRAM batch, phone 5) ───────────────────────
+// Finds the most recent scheduled-but-not-logged day this week, if any.
+// planWeek() derives "missed" fresh on every call (principle 2/5: never
+// stored as a failure record) - the moment an override resolves that
+// date (skip/moved_away/moved_in all do, via effectiveBlockDayIndex),
+// it stops showing up here, so the banner never reappears once handled.
+function findMissedDay() {
+  const block = state.profile?.active_training_block;
+  if (!block) return null;
+  const overrides = pruneScheduleOverrides(state.profile?.schedule_overrides_this_week);
+  const week = planWeek(block, overrides, state.lifts, localDateStr());
+  const missedEntries = week.filter((d) => d.status === 'missed');
+  if (!missedEntries.length) return null;
+  const entry = missedEntries[missedEntries.length - 1];
+  const day = block.blockDays[entry.dayIndex];
+  const dayOfWeekLabel = new Date(`${entry.date}T00:00:00`).toLocaleDateString('en-US', { weekday: 'long' });
+  return { date: entry.date, dayIndex: entry.dayIndex, dayLabel: day?.label || '', dayOfWeekLabel };
+}
+
+function missedSessionBannerHtml() {
+  const missed = findMissedDay();
+  if (!missed) return '';
+  return `<div class="banner" id="missedSessionBanner" style="cursor:pointer;">You missed ${esc(missed.dayOfWeekLabel)}, ${esc(missed.dayLabel)}. No problem. <span style="text-decoration:underline;">Pick what works.</span></div>`;
+}
+
+let missedSessionChoice = null; // 'do_it_today' | 'skip' | 'fold_into_next' | null - reset each time the sheet opens
+function openMissedSessionSheet() {
+  if (!findMissedDay()) return;
+  missedSessionChoice = null;
+  renderMissedSessionSheet();
+  $('#missedSheet').classList.remove('hidden');
+  $('#missedBackdrop').classList.remove('hidden');
+}
+function closeMissedSessionSheet() {
+  $('#missedSheet').classList.add('hidden');
+  $('#missedBackdrop').classList.add('hidden');
+}
+function renderMissedSessionSheet() {
+  const missed = findMissedDay();
+  const sheet = $('#missedSheet');
+  if (!missed || !sheet) { closeMissedSessionSheet(); return; }
+  const day = state.profile.active_training_block.blockDays[missed.dayIndex];
+  const plannedSets = day.exercises.reduce((s, e) => s + (e.sets || 0), 0);
+  const plannedMinutes = Math.round(day.exercises.length * 9);
+  const opts = missedOptions(plannedSets, plannedMinutes);
+  sheet.innerHTML = `
+    <div class="plus-sheet-handle"></div>
+    <h3 style="margin:0 0 0.2rem;">${esc(day?.label || '')}, missed ${esc(missed.dayOfWeekLabel.slice(0, 3))}</h3>
+    ${opts.map((o) => `
+      <label class="row" style="justify-content:flex-start;align-items:flex-start;gap:0.5rem;padding:0.5rem 0;border-top:1px solid var(--border);cursor:pointer;">
+        <input type="radio" name="missedChoice" data-missed-choice="${o.key}" ${missedSessionChoice === o.key ? 'checked' : ''} style="margin-top:0.2rem;">
+        <span><strong>${esc(o.label)}</strong><br><span class="muted small">${esc(o.effect)}</span></span>
+      </label>`).join('')}
+    <p class="muted small" style="margin-top:0.6rem;" data-why-open="frequency">Where you train it matters less than how many hard sets you get each week. <span style="text-decoration:underline;">Why?</span></p>
+    <button class="btn btn-block" id="missedApplyBtn" style="margin-top:0.3rem;width:100%;" ${missedSessionChoice ? '' : 'disabled'}>Apply</button>
+  `;
+  $$('[data-missed-choice]', sheet).forEach((input) => input.addEventListener('change', () => { missedSessionChoice = input.dataset.missedChoice; renderMissedSessionSheet(); }));
+  const applyBtn = $('#missedApplyBtn', sheet);
+  if (applyBtn) applyBtn.addEventListener('click', () => applyMissedSessionChoice(missed));
+}
+$('#missedBackdrop').addEventListener('click', closeMissedSessionSheet);
+document.addEventListener('click', (e) => { if (e.target.closest('#missedSessionBanner')) openMissedSessionSheet(); });
+
+// Applies whichever of the three missed-session options the user picked
+// (phone 5) - all three go through schedule_overrides_this_week, the
+// same additive, weekly-pruned mechanism the existing reschedule menu
+// already uses (see applyScheduleChange above it), never a rewrite of
+// the plan's own saved days/sets, and never a stored "failure" record.
+async function applyMissedSessionChoice(missed) {
+  const block = state.profile?.active_training_block;
+  if (!block || !missedSessionChoice) return;
+  const overrides = { ...pruneScheduleOverrides(state.profile?.schedule_overrides_this_week) };
+  const today = localDateStr();
+  if (missedSessionChoice === 'skip') {
+    overrides[missed.date] = { action: 'skip' };
+  } else if (missedSessionChoice === 'do_it_today') {
+    // "Shifts the rest of the week by a day": today takes on the missed
+    // day's workout, and every later day in this week takes on the
+    // PREVIOUS day's original workout - one day's worth of content runs
+    // off the end of the week rather than wrapping around.
+    const weekDates = [];
+    let d = today;
+    while (currentWeekKey(d) === currentWeekKey(today)) { weekDates.push(d); d = subtractDays(d, -1); }
+    const originals = weekDates.map((date) => effectiveBlockDayIndex(block, date, overrides));
+    overrides[missed.date] = { action: 'moved_away' };
+    let carry = missed.dayIndex;
+    weekDates.forEach((date, i) => {
+      overrides[date] = carry == null ? { action: 'skip' } : { action: 'moved_in', dayIndex: carry };
+      carry = originals[i];
+    });
+  } else if (missedSessionChoice === 'fold_into_next') {
+    const nextDate = subtractDays(today, -1);
+    overrides[missed.date] = { action: 'moved_away' };
+    overrides[nextDate] = { ...(overrides[nextDate] || {}), foldedDayIndex: missed.dayIndex };
+  }
+  const { error } = await supabase.from('profiles').update({ schedule_overrides_this_week: overrides }).eq('id', state.user.id);
+  if (error) { toast('Could not reschedule: ' + error.message); return; }
+  state.profile = { ...state.profile, schedule_overrides_this_week: overrides };
+  closeMissedSessionSheet();
+  missedSessionChoice = null;
+  toast("Updated this week's schedule.");
+  renderAll();
+}
+
+// The exercise list to show as "the plan" for a date, honoring a
+// "fold into next day" choice from the missed-session sheet - the missed
+// day's compound/main lifts are appended (trimmed to the config's added-
+// minutes cap), accessories-first-trimmed per the spec ("trims
+// accessories"). Never rewrites blockDays itself - purely a display-time
+// merge, same spirit as currentDeload()'s read-only overlay.
+function resolvedDayExercises(block, dayIndex, dateStr, overrides) {
+  const day = dayIndex != null ? block.blockDays[dayIndex] : null;
+  const ownExercises = day ? day.exercises : [];
+  const foldedIdx = overrides?.[dateStr]?.foldedDayIndex;
+  const foldedDay = foldedIdx != null ? block.blockDays[foldedIdx] : null;
+  if (!foldedDay) return ownExercises;
+  const mainFromFolded = foldedDay.exercises.filter((e) => exerciseDefFor(e.name)?.movement_type === 'compound');
+  const maxAdded = Math.max(0, Math.floor(PROGRAM_RULES_CONFIG.missedSession.foldMaxAddedMinutes / 9));
+  return [...ownExercises, ...mainFromFolded.slice(0, maxAdded)];
+}
+
+// ── Welcome back (SMART PROGRAM batch, phone 6) ─────────────────────────
+// Only offered before today's own session has started - "never blocks
+// the user from normal weights" means it's a one-time nudge at the start
+// of the day, not something that can reappear mid-session or block it.
+function welcomeBackState() {
+  if (!computeTodaysLiftCtx().empty) return null;
+  return welcomeBack(daysSinceLastWorkout(state.lifts, localDateStr()));
+}
+function welcomeBackBannerHtml() {
+  const wb = welcomeBackState();
+  if (!wb) return '';
+  return `<div class="banner" id="welcomeBackBanner" style="cursor:pointer;">Welcome back. It has been ${wb.daysSince} days since your last workout. <span style="text-decoration:underline;">Ease in?</span></div>`;
+}
+function openWelcomeBackSheet() {
+  const wb = welcomeBackState();
+  if (!wb) return;
+  renderWelcomeBackSheet(wb);
+  $('#welcomeBackSheet').classList.remove('hidden');
+  $('#welcomeBackBackdrop').classList.remove('hidden');
+}
+function closeWelcomeBackSheet() {
+  $('#welcomeBackSheet').classList.add('hidden');
+  $('#welcomeBackBackdrop').classList.add('hidden');
+}
+function renderWelcomeBackSheet(wb) {
+  const sheet = $('#welcomeBackSheet');
+  if (!sheet) return;
+  sheet.innerHTML = `
+    <div class="plus-sheet-handle"></div>
+    <h3 style="margin:0 0 0.2rem;">Welcome back</h3>
+    <p style="margin:0 0 0.4rem;">It has been ${wb.daysSince} days since your last workout.</p>
+    <p class="muted small" style="margin:0 0 0.6rem;">Ease in with one lighter session?</p>
+    <div class="card" style="background:var(--surface-2);">
+      <div class="row" style="justify-content:space-between;padding:0.2rem 0;"><span class="small">Weights</span><span class="mono small">${Math.round(wb.weightMultiplier * 100)}% of last</span></div>
+      <div class="row" style="justify-content:space-between;padding:0.2rem 0;"><span class="small">Sets</span><span class="mono small">as planned</span></div>
+      <div class="row" style="justify-content:space-between;padding:0.2rem 0;"><span class="small">Then</span><span class="mono small">normal targets</span></div>
+    </div>
+    <p class="muted small" style="margin:0.6rem 0;" data-why-open="double_progression_welcomeback_swap">Our default for 14 to 27 days away. 28+ days uses 80%. Not from a study, so you can change or skip it. <span style="text-decoration:underline;">Why?</span></p>
+    <button class="btn btn-primary" id="welcomeBackStartBtn" style="width:100%;margin-bottom:0.4rem;">Start lighter session</button>
+    <button class="btn btn-ghost" id="welcomeBackNormalBtn" style="width:100%;">Use my normal weights</button>
+  `;
+  $('#welcomeBackStartBtn', sheet).addEventListener('click', () => startWelcomeBackSession(wb));
+  $('#welcomeBackNormalBtn', sheet).addEventListener('click', () => { closeWelcomeBackSheet(); startOrContinueWorkoutFromCard(); });
+}
+$('#welcomeBackBackdrop').addEventListener('click', closeWelcomeBackSheet);
+document.addEventListener('click', (e) => { if (e.target.closest('#welcomeBackBanner')) openWelcomeBackSheet(); });
+
+// "Stored; the engine treats it as the user's choice for THIS session
+// only" (same evaporates-with-the-session rule as a goal-line override) -
+// welcomeBackMultiplier lives on the live session object itself, never on
+// the block/profile, so it never persists past today.
+function startWelcomeBackSession(wb) {
+  closeWelcomeBackSheet();
+  const session = wlsEnsureSession();
+  session.welcomeBackMultiplier = wb.weightMultiplier;
+  wlsSave(session);
+  startOrContinueWorkoutFromCard();
+}
 
 // ══════════════════════════════════════════════════════════════════
 // SHARED: sum + streaks
@@ -5033,7 +5364,7 @@ function todaysLiftSummaryHtml() {
   const restToday = !!activeBlock && todaysDayIndex == null; // explicitly skipped/moved away this week — never mutates the block itself
   const hasPlanned = !!((activeBlock && !restToday) || state.plan);
   const todaysEntry = overrides[localDateStr()];
-  const dayExercises = activeBlock && todaysDayIndex != null ? activeBlock.blockDays[todaysDayIndex]?.exercises : null;
+  const dayExercises = activeBlock && todaysDayIndex != null ? resolvedDayExercises(activeBlock, todaysDayIndex, localDateStr(), overrides) : null;
   let label, sub;
   if (!ctx.empty && !ctx.ended) {
     label = 'Continue';
@@ -6162,6 +6493,8 @@ function renderDashboard() {
     <div class="mono small" style="text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim);margin-bottom:0.1rem;">${esc(todayHeaderDate)}</div>
     <div class="pagetitle" style="margin:0 0 0.6rem;">Today</div>
     ${achievementUnlockBannerHtml()}
+    ${missedSessionBannerHtml()}
+    ${welcomeBackBannerHtml()}
     ${showSpikeWarning ? `
     <div class="card pr-banner">
       <div class="small">⚠️ This week's lift volume is <strong style="color:var(--accent);">${volumeSpike.pctAbove}%</strong> above your recent 4-week average — consider whether that's intentional, or if you should ease off to avoid overuse injury.</div>
@@ -9367,6 +9700,179 @@ function wireWeeklyHardSetsEvents(panel) {
   if (infoBtn) infoBtn.addEventListener('click', () => { weeklySetsInfoExpanded = !weeklySetsInfoExpanded; renderLiftsTab(); });
 }
 
+// ══════════════════════════════════════════════════════════════════
+// Weekly volume (SMART PROGRAM batch, phone 7) - "done so far / planned
+// for the week" per muscle, against the goal's target band. Distinct
+// from the pre-existing Weekly Training Volume card above (a rolling
+// 7-day, done-only guideline shown on the Training sub-tab) - this is a
+// real calendar-week comparison with a forward-looking planned total,
+// reached from its own Progress-tab row.
+// ══════════════════════════════════════════════════════════════════
+let weeklyVolumeWeekToggle = 'this'; // 'this' | 'last'
+let weeklyVolumeExpandedMuscle = null; // a MUSCLE_MAP_KEYS key, or null
+
+// Same primary/secondary resolution order computeWeeklyHardSetsByMuscle
+// already uses (a lift's own muscle_map_keys override wins, else the
+// exercise def) - pulled out so both can share it rather than drifting.
+function resolveLiftMuscleKeys(lift) {
+  if (lift.muscle_map_keys && lift.muscle_map_keys.length) {
+    const [primaryMuscleKey, ...secondaryMuscleKeys] = lift.muscle_map_keys;
+    return { primaryMuscleKey, secondaryMuscleKeys };
+  }
+  const def = exerciseDefFor(lift.exercise);
+  if (!def || !def.muscle_map_key) return { primaryMuscleKey: null, secondaryMuscleKeys: [] };
+  return { primaryMuscleKey: def.muscle_map_key, secondaryMuscleKeys: def.muscle_map_secondary_keys || [] };
+}
+
+// The week's FULL intended total per muscle - every one of the 7 dates'
+// effective (override-aware) scheduled day, resolved through
+// resolvedDayExercises() so a "fold into next day" choice is reflected
+// here too. This does NOT shrink just because a day hasn't happened yet
+// or was missed outright (principle 5: a miss never lowers a target) -
+// only an actual Skip (which resolves that date to null) removes its
+// sets from the total, exactly like the missed-session sheet's own
+// "Targets stay" / "Weekly sets planned: N fewer" preview numbers.
+function weeklyVolumePlannedByMuscle(block, overrides, dates) {
+  const totals = {};
+  dates.forEach((date) => {
+    const dayIdx = effectiveBlockDayIndex(block, date, overrides);
+    resolvedDayExercises(block, dayIdx, date, overrides).forEach((ex) => {
+      const def = exerciseDefFor(ex.name);
+      const sets = ex.sets || 0;
+      if (def?.muscle_map_key) totals[def.muscle_map_key] = (totals[def.muscle_map_key] || 0) + sets * PROGRAM_RULES_CONFIG.weeklyVolume.primaryMuscleWeight;
+      (def?.muscle_map_secondary_keys || []).forEach((k) => { totals[k] = (totals[k] || 0) + sets * PROGRAM_RULES_CONFIG.weeklyVolume.secondaryMuscleWeight; });
+    });
+  });
+  return totals;
+}
+
+// "Tap a muscle to see which exercises count and their set contribution."
+function contributingExercisesForMuscle(muscleKey, dates) {
+  const rows = [];
+  state.lifts.filter((l) => dates.includes(l.date)).forEach((l) => {
+    const { primaryMuscleKey, secondaryMuscleKeys } = resolveLiftMuscleKeys(l);
+    const sets = workingSetCount(l);
+    if (!sets) return;
+    if (primaryMuscleKey === muscleKey) rows.push({ name: l.exercise, contribution: sets, role: 'primary' });
+    else if (secondaryMuscleKeys.includes(muscleKey)) rows.push({ name: l.exercise, contribution: sets * PROGRAM_RULES_CONFIG.weeklyVolume.secondaryMuscleWeight, role: 'secondary' });
+  });
+  return rows;
+}
+
+// The banner's gap/over copy - computed from real schedule + logged
+// data, never AI-written, per the spec's own "computed, not AI."
+function weeklyVolumeGapBanner(block, overrides, dates, doneTotals, plannedTotals, priorities) {
+  if (weeklyVolumeWeekToggle === 'last' || !block) return null;
+  const today = localDateStr();
+  const statusFor = (k) => weeklyVolumeStatus(doneTotals[k] || 0, weeklyVolumeTargetBand(k, priorities));
+  // Only muscles this split actually trains (planned > 0) are worth
+  // flagging - a muscle with nothing scheduled at all isn't "under
+  // target," it's simply not part of this program.
+  const trained = MUSCLE_MAP_KEYS.filter((k) => (plannedTotals[k] || 0) > 0);
+  const underMuscles = trained.filter((k) => statusFor(k) === 'under');
+  const overMuscles = trained.filter((k) => statusFor(k) === 'over');
+  if (!underMuscles.length && !overMuscles.length) return null;
+  const loggedDates = new Set(state.lifts.map((l) => l.date));
+  const sessionsLeft = dates.filter((d) => d >= today && effectiveBlockDayIndex(block, d, overrides) != null && !loggedDates.has(d)).length;
+  let coveringDayLabel = null;
+  for (const d of dates) {
+    if (d < today) continue;
+    const idx = effectiveBlockDayIndex(block, d, overrides);
+    if (idx == null) continue;
+    const exs = resolvedDayExercises(block, idx, d, overrides);
+    if (exs.some((ex) => underMuscles.includes(exerciseDefFor(ex.name)?.muscle_map_key))) { coveringDayLabel = block.blockDays[idx].label; break; }
+  }
+  const parts = [];
+  if (underMuscles.length) {
+    const names = underMuscles.map((k) => MUSCLE_MAP_KEY_LABELS[k]).join(' and ');
+    parts.push(`${esc(names)} ${underMuscles.length === 1 ? 'is' : 'are'} under target with ${sessionsLeft} session${sessionsLeft === 1 ? '' : 's'} left.${coveringDayLabel ? ` ${esc(coveringDayLabel)} covers them.` : ''}`);
+  }
+  if (overMuscles.length) {
+    const names = overMuscles.map((k) => MUSCLE_MAP_KEY_LABELS[k]).join(', ');
+    parts.push(`${esc(names)} ${overMuscles.length === 1 ? 'is' : 'are'} over: consider trimming.`);
+  }
+  return parts.join(' ');
+}
+
+function weeklyVolumeRowHtml() {
+  return `
+    <div class="card" id="progressWeeklyVolumeRow" style="cursor:pointer;">
+      <div class="row" style="justify-content:space-between;align-items:center;border-top:none;padding-top:0;">
+        <h3 style="margin:0;">Weekly Volume</h3><span class="muted">›</span>
+      </div>
+      <p class="muted small" style="margin-top:0.3rem;">Done sets so far, against this week's plan.</p>
+    </div>`;
+}
+
+function weeklyVolumeStatusColor(status) {
+  if (status === 'under') return '#B08D52';
+  if (status === 'over') return 'var(--danger)';
+  return 'var(--success)';
+}
+
+function weeklyVolumeSectionHtml() {
+  const block = state.profile?.active_training_block;
+  const thisWeekStart = getWeekStart(localDateStr());
+  const weekStart = weeklyVolumeWeekToggle === 'last' ? subtractDays(thisWeekStart, 7) : thisWeekStart;
+  const dates = Array.from({ length: 7 }, (_, i) => subtractDays(weekStart, -i));
+  const overrides = weeklyVolumeWeekToggle === 'last' ? {} : pruneScheduleOverrides(state.profile?.schedule_overrides_this_week);
+  const priorities = block?.priorities || [];
+
+  const doneLifts = state.lifts.filter((l) => dates.includes(l.date)).map((l) => {
+    const { primaryMuscleKey, secondaryMuscleKeys } = resolveLiftMuscleKeys(l);
+    return { primaryMuscleKey, secondaryMuscleKeys, sets: workingSetCount(l) };
+  });
+  const done = weeklyVolumeForWeek(doneLifts);
+  const planned = block ? weeklyVolumePlannedByMuscle(block, overrides, dates) : {};
+  const banner = weeklyVolumeGapBanner(block, overrides, dates, done, planned, priorities);
+
+  return `
+    <button class="btn-link" id="weeklyVolumeBackBtn" style="text-transform:none;text-decoration:underline;">&#8249; Progress</button>
+    <div class="pagetitle" style="margin:0.2rem 0 0.1rem;font-size:1.69rem;">Weekly volume</div>
+    <div class="seg-control" style="margin-bottom:0.6rem;">
+      <span class="${weeklyVolumeWeekToggle === 'this' ? 'on' : ''}" data-wv-week="this">This week</span>
+      <span class="${weeklyVolumeWeekToggle === 'last' ? 'on' : ''}" data-wv-week="last">Last</span>
+    </div>
+    <p class="muted small" style="margin:0 0 0.6rem;">Hard sets per muscle. The outlined band is the target for your goal.</p>
+    <div class="card">
+      ${MUSCLE_MAP_KEYS.filter((k) => (planned[k] || 0) > 0 || (done[k] || 0) > 0).map((k) => {
+        const doneVal = Math.round((done[k] || 0) * 10) / 10;
+        const plannedVal = Math.max(doneVal, Math.round((planned[k] || 0) * 10) / 10);
+        const band = weeklyVolumeTargetBand(k, priorities);
+        const status = weeklyVolumeStatus(doneVal, band);
+        const maxScale = Math.max(band.high, plannedVal, 1);
+        const donePct = Math.max(0, Math.min(100, (doneVal / maxScale) * 100));
+        const bandLowPct = Math.max(0, Math.min(100, (band.low / maxScale) * 100));
+        const bandHighPct = Math.max(0, Math.min(100, (band.high / maxScale) * 100));
+        return `<div class="row" style="align-items:center;gap:0.6rem;padding:0.35rem 0;cursor:pointer;" data-wv-muscle="${k}">
+          <span class="small" style="flex:none;min-width:4.5rem;">${esc(MUSCLE_MAP_KEY_LABELS[k])}</span>
+          <div style="flex:1;height:0.57rem;background:var(--surface-3);border-radius:0.3rem;position:relative;overflow:visible;">
+            <div style="position:absolute;left:${bandLowPct}%;width:${Math.max(0, bandHighPct - bandLowPct)}%;top:-2px;bottom:-2px;border:1px solid var(--text-dim);border-radius:0.35rem;"></div>
+            <div style="width:${donePct}%;height:100%;border-radius:0.3rem;background:${weeklyVolumeStatusColor(status)};"></div>
+          </div>
+          <span class="mono small" style="flex:none;min-width:0;">${doneVal}/${plannedVal}</span>
+        </div>
+        ${weeklyVolumeExpandedMuscle === k ? `
+          <div style="margin:0 0 0.5rem 5.1rem;padding:0.4rem 0 0.4rem 0.6rem;border-left:2px solid var(--border);">
+            ${contributingExercisesForMuscle(k, dates).length ? contributingExercisesForMuscle(k, dates).map((r) => `<div class="row" style="justify-content:space-between;padding:0.15rem 0;"><span class="small">${esc(r.name)}${r.role === 'secondary' ? ' <span class="muted">(secondary)</span>' : ''}</span><span class="mono muted small">${Math.round(r.contribution * 10) / 10}</span></div>`).join('') : `<p class="muted small" style="margin:0;">No exercises logged for this muscle ${weeklyVolumeWeekToggle === 'last' ? 'that week' : 'yet this week'}.</p>`}
+          </div>` : ''}`;
+      }).join('')}
+    </div>
+    ${banner ? `<div class="banner">${banner}</div>` : ''}
+    <p class="muted small" data-why-open="weekly_volume">How is this counted? <span style="text-decoration:underline;">Why?</span></p>
+  `;
+}
+
+function wireWeeklyVolumeSectionEvents(panel) {
+  $('#weeklyVolumeBackBtn', panel).addEventListener('click', () => { progressOverviewTab = 'overview'; renderProgressTab(); });
+  $$('[data-wv-week]', panel).forEach((el) => el.addEventListener('click', () => { weeklyVolumeWeekToggle = el.dataset.wvWeek; weeklyVolumeExpandedMuscle = null; renderProgressTab(); }));
+  $$('[data-wv-muscle]', panel).forEach((row) => row.addEventListener('click', () => {
+    const k = row.dataset.wvMuscle;
+    weeklyVolumeExpandedMuscle = weeklyVolumeExpandedMuscle === k ? null : k;
+    renderProgressTab();
+  }));
+}
+
 const MUSCLE_MAP_WINDOWS = [[7, '7 Days'], [30, '30 Days'], [null, 'All Time']];
 let muscleMapWindow = 7;
 let muscleMapSelectedRegion = null; // a MUSCLE_MAP_KEYS key now, not a BODY_REGIONS one
@@ -10027,18 +10533,6 @@ function prForTrackingType(trackingType, entries) {
   }
 }
 
-// Double-progression "Goal:" line (Phase 3, exercise screen A2). Given a
-// rep range (from whatever program context is active, if any — a quick/
-// program-optional workout simply has none, which is fine, that's the
-// hard "a program is never required" rule), the rule is standard double
-// progression: once every set hits the TOP of the range, add weight and
-// drop back to the BOTTOM of the range; otherwise keep the same weight and
-// aim to beat the weakest set by one rep, capped at the top of the range.
-// With no range at all (quick workout with no plan behind it), the goal
-// is simply "match last time" — there's no "enough" to detect without a
-// target range.
-const DOUBLE_PROGRESSION_INCREMENT_LB = 5; // simple v1 flat increment; Phase 5's progression/deload work may refine this per-exercise
-
 function parseRepRange(str) {
   if (!str) return null;
   const rangeMatch = String(str).match(/(\d+)\s*[-–]\s*(\d+)/);
@@ -10047,19 +10541,97 @@ function parseRepRange(str) {
   return singleMatch ? { low: Number(singleMatch[1]), high: Number(singleMatch[1]) } : null;
 }
 
+// Equipment-aware weight step for a given exercise name, reusing the same
+// lower-body muscle list the Block Builder already groups exercises by
+// (BLOCK_GROUP_MUSCLES.legs), so "barbell 10 lb lower body" doesn't need
+// a second definition of what counts as lower body.
+function weightStepForExercise(exerciseName) {
+  const def = exerciseDefFor(exerciseName);
+  const isLowerBody = !!def && BLOCK_GROUP_MUSCLES.legs.includes(def.muscle_map_key);
+  return weightStepFor(def?.equipment, isLowerBody, weightUnitLabel());
+}
+
+// The "Goal:" line (SMART PROGRAM batch, Phase 2) - a thin wrapper over
+// the PROGRAM_RULES_ENGINE's nextTargets(), translating its richer
+// {action, weight, reps|repsPerSet, note} shape into the {weight, reps}
+// pair every existing call site already expects, so none of them needed
+// to change. repRangeString (an explicit per-day plan range, e.g.
+// "8-12") wins when present; with no plan behind the exercise at all,
+// this now falls back to the active goal's own rep range
+// (repRangeForBlock) rather than the old "no range = just match last
+// time" behavior — the spec's "same rule for every lift" applies even to
+// a program-optional quick workout, since a is always resolvable.
 function computeDoubleProgressionGoal(exerciseName, repRangeString) {
   const history = state.lifts
     .filter((l) => l.exercise === exerciseName)
     .sort((a, b) => (a.date + (a.created_at || '')).localeCompare(b.date + (b.created_at || '')));
-  const last = history[history.length - 1];
-  if (!last) return null;
-  const repsPerSet = last.reps_per_set && last.reps_per_set.length ? last.reps_per_set : [last.reps];
-  const range = parseRepRange(repRangeString);
-  if (!range) return { weight: last.weight, reps: Math.round(repsPerSet[repsPerSet.length - 1]) };
-  const allHitTop = repsPerSet.every((r) => r >= range.high);
-  if (allHitTop) return { weight: last.weight + DOUBLE_PROGRESSION_INCREMENT_LB, reps: range.low };
-  const minReps = Math.min(...repsPerSet);
-  return { weight: last.weight, reps: Math.min(range.high, minReps + 1) };
+  if (!history.length) return null;
+  const range = parseRepRange(repRangeString) ? { min: parseRepRange(repRangeString).low, max: parseRepRange(repRangeString).high } : repRangeForBlock(state.profile?.active_training_block);
+  const step = weightStepForExercise(exerciseName);
+  const t = nextTargets(history, range, step);
+  if (t.action === 'first_session') return null;
+  const activeBlock = state.profile?.active_training_block;
+  const onDeload = activeBlock && !!currentDeload(ensureBlockMeta(activeBlock), localDateStr());
+  const wbMultiplier = liveWorkoutSession?.date === localDateStr() ? liveWorkoutSession?.welcomeBackMultiplier : null;
+  const adjustWeight = (w) => roundToStep((onDeload ? applyDeloadToWeight(w, step) : w) * (wbMultiplier || 1), step);
+  const note = onDeload ? 'Deload week: weight reduced about 10%.' : wbMultiplier ? `Welcome back: weight reduced to ${Math.round(wbMultiplier * 100)}% for this session.` : t.note;
+  if (t.repsPerSet) return { weight: adjustWeight(t.weight), reps: Math.min(...t.repsPerSet), action: t.action, note };
+  return { weight: adjustWeight(t.weight), reps: t.reps, action: t.action, note };
+}
+
+// Tap-the-goal-line override (Phase 2.1): "stored; the engine treats it
+// as the user's choice for that session only" - lives on the live
+// session's own exercise object (wlsAddExercise's shape), never written
+// back into program-rules.config or any persisted plan, so it evaporates
+// with the session the moment a fresh one starts tomorrow.
+function effectiveGoalFor(ex) {
+  if (ex.targetOverride) return { weight: ex.targetOverride.weight, reps: ex.targetOverride.reps, isOverride: true };
+  const goal = computeDoubleProgressionGoal(ex.name, ex.repRangeString);
+  return goal ? { ...goal, isOverride: false } : null;
+}
+let goalOverrideEditing = false;
+let goalOverrideForm = { weight: '', reps: '' };
+function goalLineHtml(ex) {
+  if (goalOverrideEditing) {
+    return `<div class="row" style="align-items:center;gap:0.3rem;margin-top:0.15rem;flex-wrap:nowrap;">
+      <input class="input mono" id="goalOverrideWeight" type="number" value="${esc(goalOverrideForm.weight)}" placeholder="Weight" style="width:68px;padding:0.25rem 0.4rem;">
+      <span class="muted small">&times;</span>
+      <input class="input mono" id="goalOverrideReps" type="number" value="${esc(goalOverrideForm.reps)}" placeholder="Reps" style="width:52px;padding:0.25rem 0.4rem;">
+      <button class="btn btn-sm btn-primary" id="goalOverrideSaveBtn">Save</button>
+      <button class="btn btn-sm btn-ghost" id="goalOverrideCancelBtn">Cancel</button>
+    </div>`;
+  }
+  const goal = effectiveGoalFor(ex);
+  if (!goal) return '';
+  return `<div class="muted small" id="goalLineTap" style="cursor:pointer;">Goal: ${toDisplayWeight(goal.weight).value} &times; ${goal.reps}${goal.isOverride ? ' <span class="pill-soft">Your override</span>' : ''} <span style="text-decoration:underline;">(tap to change)</span></div>
+    <span class="muted small" id="howTargetsOpenLink" style="text-decoration:underline;cursor:pointer;">How targets are set</span>`;
+}
+function wireGoalLineEvents(panel, ex) {
+  const tap = $('#goalLineTap', panel);
+  if (tap) tap.addEventListener('click', () => {
+    const goal = effectiveGoalFor(ex);
+    goalOverrideForm = { weight: goal ? String(toDisplayWeight(goal.weight).value) : '', reps: goal ? String(goal.reps) : '' };
+    goalOverrideEditing = true;
+    renderLiftsTab();
+  });
+  const weightInput = $('#goalOverrideWeight', panel);
+  if (weightInput) weightInput.addEventListener('input', (e) => { goalOverrideForm.weight = e.target.value; });
+  const repsInput = $('#goalOverrideReps', panel);
+  if (repsInput) repsInput.addEventListener('input', (e) => { goalOverrideForm.reps = e.target.value; });
+  const saveBtn = $('#goalOverrideSaveBtn', panel);
+  if (saveBtn) saveBtn.addEventListener('click', () => {
+    const weight = fromDisplayWeight(goalOverrideForm.weight);
+    const reps = Number(goalOverrideForm.reps);
+    if (!weight || !reps) return;
+    ex.targetOverride = { weight, reps };
+    goalOverrideEditing = false;
+    wlsSave(liveWorkoutSession);
+    renderLiftsTab();
+  });
+  const cancelBtn = $('#goalOverrideCancelBtn', panel);
+  if (cancelBtn) cancelBtn.addEventListener('click', () => { goalOverrideEditing = false; renderLiftsTab(); });
+  const howTargetsLink = $('#howTargetsOpenLink', panel);
+  if (howTargetsLink) howTargetsLink.addEventListener('click', () => { showHowTargetsPage = true; renderLiftsTab(); });
 }
 
 // Best-effort rep-range lookup for "today" — checks the active generated
@@ -10281,22 +10853,54 @@ let liveWorkoutScreen = null;
 let liveWorkoutElapsedTickerId = null;
 
 // The "+" sheet's fast Set-logging path (mockup 3b): a dedicated picker
-// (search / today's workout / recent) plus a single-exercise quick-log
-// screen with steppers instead of typed fields, layered on top of
-// whatever liveWorkoutScreen state already is - it logs into the same
-// liveWorkoutSession as the full flow (shared autosave, rest timer, PRs).
-// null = not showing; 'pick' = the picker; 'quick' = the quick-log screen
-// for plusLogSetExerciseIdx.
+// (search / today's workout / recent), landing in the same full exercise
+// detail screen every other entry point uses (liveWorkoutScreen = idx) -
+// it logs into the same liveWorkoutSession as every other flow (shared
+// autosave, rest timer, PRs). null = not showing; 'pick' = the picker.
 let plusLogSetMode = null;
-let plusLogSetExerciseIdx = null;
 let plusLogSetSearch = '';
+
+// SMART PROGRAM batch, Phase 2 (mockup phone 1) — a plain-language page
+// explaining the one progression rule every lift uses. Reachable from the
+// Goal line wherever it appears; overlays whatever screen was open rather
+// than needing its own tab, same pattern as showExerciseGlossary.
+let showHowTargetsPage = false;
+function renderHowTargetsPage(panel) {
+  const rows = [
+    { glyph: '&#8593;', bg: '#E3EDE6', color: 'var(--success)', when: 'Hit the top on every set', action: 'Add weight', detail: '70 &times; 10, 10, 10 &rarr; next: 72.5 &times; 8. Reps reset to the bottom of your range.' },
+    { glyph: '=', bg: 'var(--surface-3)', color: 'var(--text-dim)', when: 'Some sets came up short', action: 'Same weight', detail: '70 &times; 10, 9, 8 &rarr; next: 70 &times; 10, 10, 9. Add one rep where you fell short.' },
+    { glyph: '&#8595;', bg: '#FBE6DD', color: 'var(--danger)', when: 'Missed the bottom twice in a row', action: 'Drop 5–10%', detail: 'Then build back up.' },
+  ];
+  panel.innerHTML = `
+    <button class="btn-link" id="howTargetsBackBtn" style="text-transform:none;text-decoration:underline;">&#8249; Back</button>
+    <div class="pagetitle" style="margin:0.2rem 0 0.1rem;">How targets are set</div>
+    <p class="muted" style="margin:0 0 0.8rem;">Same rule for every lift. You can change any target.</p>
+    ${rows.map((r) => `
+      <div class="card">
+        <div class="row" style="align-items:flex-start;gap:0.6rem;">
+          <span style="flex:none;min-width:0;width:1.9rem;height:1.9rem;border-radius:50%;background:${r.bg};color:${r.color};display:flex;align-items:center;justify-content:center;font-weight:700;">${r.glyph}</span>
+          <div style="min-width:0;">
+            <div class="muted small">${esc(r.when)}</div>
+            <div style="font-weight:700;">${esc(r.action)}</div>
+            <div class="muted small" style="margin-top:0.2rem;">${r.detail}</div>
+          </div>
+        </div>
+      </div>`).join('')}
+    <div class="banner">Targets are suggestions. You can change any of them.</div>
+    <p class="muted small">Weight steps come from equipment type (barbell, dumbbell, machine). <span data-why-open="double_progression_welcomeback_swap" style="text-decoration:underline;cursor:pointer;">Why?</span></p>
+  `;
+  $('#howTargetsBackBtn').addEventListener('click', () => { showHowTargetsPage = false; renderLiftsTab(); });
+}
 
 function renderLiftsTab() {
   const panel = $('#panel-lifts');
   if (!panel) return;
+  if (showHowTargetsPage) return renderHowTargetsPage(panel);
+  if (showDeloadScreen) return renderDeloadScreen(panel);
+  if (showBlockView) return renderBlockView(panel);
+  if (showSmartSwap) return smartSwapStep === 2 ? renderSmartSwapStep2(panel) : renderSmartSwapStep1(panel);
   updateScreenSheetTitle();
   if (plusLogSetMode === 'pick') return renderPlusLogSetPicker(panel);
-  if (plusLogSetMode === 'quick') return renderPlusLogSetQuick(panel, plusLogSetExerciseIdx);
   if (liveWorkoutScreen === 'start') return renderQuickWorkoutStart(panel);
   if (liveWorkoutScreen === 'overview') return renderWorkoutOverview(panel);
   if (typeof liveWorkoutScreen === 'number') return renderExerciseDetailScreen(panel, liveWorkoutScreen);
@@ -10526,129 +11130,22 @@ function renderPlsResults(panel) {
   $$('[data-pls-log]', panel).forEach((btn) => btn.addEventListener('click', () => plsStartLoggingExercise(btn.dataset.plsLog)));
 }
 
-// Reps are left blank by resetExerciseDetailInput() for the A2 screen
-// (typed fields, no baseline needed) - the steppers here need a starting
-// number to adjust from, so this backfills one only when still empty.
-function plsPrefillRepsIfEmpty(ex) {
-  if (exerciseDetailInput.reps) return;
-  const goal = computeDoubleProgressionGoal(ex.name, ex.repRangeString);
-  const lastSet = ex.setsLogged[ex.setsLogged.length - 1];
-  exerciseDetailInput.reps = goal ? String(goal.reps) : (lastSet ? String(lastSet.reps) : '8');
-}
-
+// The "+" button's picker and the Quick Workout picker both land in the
+// exact same place a workout-overview row does: the full exercise detail
+// screen (A2), never a second, stripped-down logging screen. There used
+// to be a separate steppers-only "quick log" screen here, reachable only
+// by +/- taps in fixed increments with no way to type an exact decimal
+// weight - the one, real logging screen now has a free-text weight field
+// (see logCurrentSet/exerciseDetailInput) everywhere a set gets logged.
 function plsStartLoggingExercise(name) {
   const def = exerciseDefFor(name);
   const idx = wlsAddExercise(name, { trackingType: def?.tracking || 'weight_reps', repRangeString: null });
   const ex = liveWorkoutSession.exercises[idx];
   resetExerciseDetailInput(ex);
-  plsPrefillRepsIfEmpty(ex);
-  plusLogSetExerciseIdx = idx;
-  plusLogSetMode = 'quick';
+  plusLogSetMode = null;
+  liveWorkoutScreen = idx;
   startLiveWorkoutTicker();
   renderLiftsTab();
-}
-
-function plsStepWeight(deltaDisplay) {
-  const current = Number(exerciseDetailInput.weight) || 0;
-  exerciseDetailInput.weight = String(Math.max(0, current + deltaDisplay));
-  renderLiftsTab();
-}
-function plsStepReps(delta) {
-  const current = Number(exerciseDetailInput.reps) || 0;
-  exerciseDetailInput.reps = String(Math.max(0, current + delta));
-  renderLiftsTab();
-}
-
-async function plsLogSetAndRefillReps(idx) {
-  await logCurrentSet(idx);
-  const ex = liveWorkoutSession?.exercises?.[idx];
-  if (ex && plusLogSetMode === 'quick') { plsPrefillRepsIfEmpty(ex); renderLiftsTab(); }
-}
-
-function renderPlusLogSetQuick(panel, idx) {
-  const ex = liveWorkoutSession?.exercises?.[idx];
-  if (!ex) { plusLogSetMode = 'pick'; renderPlusLogSetPicker(panel); return; }
-  const def = exerciseDefFor(ex.name);
-  const lastTime = lastTimeLabelFor(ex.name, true);
-  const goal = computeDoubleProgressionGoal(ex.name, ex.repRangeString);
-  const rest = wlsRestTimeRemainingMs();
-  const restSecs = Math.ceil(rest / 1000);
-  const trackingType = ex.trackingType || def?.tracking || 'weight_reps';
-  const nextSetNum = ex.setsLogged.length + 1;
-  const weightStep = weightUnitLabel() === 'kg' ? 2.5 : 5;
-  const supportsSteppers = trackingType === 'weight_reps' || trackingType === 'bodyweight_reps';
-
-  panel.innerHTML = `
-    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:0.5rem;">
-      <button class="btn btn-sm btn-ghost" id="plsBackBtn">&#8249; Back</button>
-      <button class="btn-link" id="plsOpenFullBtn" style="text-transform:none;text-decoration:underline;font-size:1rem;">Open full workout</button>
-    </div>
-    <div class="card">
-      <div class="row" style="align-items:flex-start;gap:0.75rem;">
-        ${exerciseMuscleMapSvg(def, 'body-map-compact--header')}
-        <div style="flex:1;">
-          <h3 style="margin:0 0 0.2rem;">${esc(ex.name)}</h3>
-          ${lastTime ? `<div class="muted small">Last: ${esc(lastTime.label)}</div>` : `<div class="muted small">First time logging this one</div>`}
-          ${goal ? `<div class="muted small">Goal: ${toDisplayWeight(goal.weight).value} &times; ${goal.reps}</div>` : ''}
-        </div>
-      </div>
-
-      ${supportsSteppers ? `
-      <div class="card" style="margin-top:0.6rem;background:var(--bg);box-shadow:none;">
-        <div class="row" style="justify-content:space-around;text-align:center;">
-          ${trackingType === 'weight_reps' ? `
-          <div>
-            <div class="muted small">Weight</div>
-            <div class="row" style="gap:0.5rem;align-items:center;margin-top:0.25rem;justify-content:center;">
-              <button class="chip" id="plsWeightMinus">&minus;</button>
-              <span class="display" style="min-width:2.5em;text-align:center;">${esc(exerciseDetailInput.weight || '0')}</span>
-              <button class="chip" id="plsWeightPlus">+</button>
-            </div>
-          </div>` : ''}
-          <div>
-            <div class="muted small">Reps</div>
-            <div class="row" style="gap:0.5rem;align-items:center;margin-top:0.25rem;justify-content:center;">
-              <button class="chip" id="plsRepsMinus">&minus;</button>
-              <span class="display" style="min-width:2.5em;text-align:center;">${esc(exerciseDetailInput.reps || '0')}</span>
-              <button class="chip" id="plsRepsPlus">+</button>
-            </div>
-          </div>
-        </div>
-        <button class="btn btn-gold" id="plsLogSetBtn" style="width:100%;margin-top:0.75rem;">Log set ${nextSetNum}</button>
-      </div>` : `<div class="muted small" style="margin-top:0.6rem;">This exercise type isn't supported in the quick-log view yet &mdash; use "Open full workout" above to log it.</div>`}
-
-      ${ex.setsLogged.length ? exerciseSetsTableHtml(ex, def, true) : ''}
-
-      <div class="row" style="justify-content:flex-end;margin-top:0.6rem;">
-        <button class="btn btn-sm btn-ghost" id="plsTodayToggleBtn">Today's lifts ${exerciseDetailTodayExpanded ? '▲' : '▼'}</button>
-      </div>
-      ${exerciseDetailTodayExpanded ? `<div style="margin-top:0.2rem;">${todaysOtherLiftsHtml(ex.name)}</div>` : ''}
-    </div>
-
-    ${rest > 0 ? `
-    <div class="rest-timer-bar">
-      <span class="mono">⏱ Rest ${Math.floor(restSecs / 60)}:${String(restSecs % 60).padStart(2, '0')}</span>
-      <button class="btn btn-sm btn-ghost" id="plsRestPlus15Btn">+15s</button>
-      <button class="btn btn-sm btn-ghost" id="plsRestSkipBtn">Skip</button>
-    </div>` : ''}
-  `;
-
-  $('#plsBackBtn').addEventListener('click', () => { plusLogSetMode = 'pick'; plusLogSetSearch = ''; renderLiftsTab(); });
-  $('#plsTodayToggleBtn').addEventListener('click', () => { exerciseDetailTodayExpanded = !exerciseDetailTodayExpanded; todaysLiftsRemoveConfirm = null; renderLiftsTab(); });
-  wireTodaysOtherLiftsEvents(panel);
-  $('#plsOpenFullBtn').addEventListener('click', () => {
-    plusLogSetMode = null;
-    liveWorkoutScreen = idx;
-    resetExerciseDetailInput(ex);
-    renderLiftsTab();
-  });
-  $('#plsWeightMinus')?.addEventListener('click', () => plsStepWeight(-weightStep));
-  $('#plsWeightPlus')?.addEventListener('click', () => plsStepWeight(weightStep));
-  $('#plsRepsMinus')?.addEventListener('click', () => plsStepReps(-1));
-  $('#plsRepsPlus')?.addEventListener('click', () => plsStepReps(1));
-  $('#plsLogSetBtn')?.addEventListener('click', () => plsLogSetAndRefillReps(idx));
-  $('#plsRestPlus15Btn')?.addEventListener('click', () => { wlsStartRestTimer(Math.ceil(wlsRestTimeRemainingMs() / 1000) + 15); renderLiftsTab(); });
-  $('#plsRestSkipBtn')?.addEventListener('click', () => { wlsClearRestTimer(); renderLiftsTab(); });
 }
 
 function quickWorkoutRepeatDay(date) {
@@ -10716,6 +11213,7 @@ function renderWorkoutOverview(panel) {
             <div><strong>${esc(current.name)}</strong></div>
             <div class="muted small">${goalLineForOverview(current)}</div>
           </div>
+          <button class="btn-link" style="flex:none;min-width:0;margin-right:0.5rem;" data-wo-swap="${esc(current.name)}">Swap</button>
           <button class="btn btn-sm btn-primary" style="flex:none;min-width:0;" data-wo-open="${esc(current.name)}">Open</button>
         </div>
       </div>` : ''}
@@ -10728,6 +11226,7 @@ function renderWorkoutOverview(panel) {
             <div>${esc(ex.name)}</div>
             <div class="muted small">${ex.prescribedSets ? `${ex.setsLogged.length}/${ex.prescribedSets} sets` : `${ex.setsLogged.length} set${ex.setsLogged.length === 1 ? '' : 's'} logged`}${isExerciseStalled(ex.name) ? ` &middot; stalled 4+ sessions` : ''}</div>
           </div>
+          <button class="btn-link" style="flex:none;min-width:0;" data-wo-swap="${esc(ex.name)}">Swap</button>
         </div>
       </div>`).join('')}
     <button class="btn btn-sm btn-ghost" id="qwAddMoreBtn" style="width:100%;margin-bottom:0.6rem;">+ Add exercise</button>
@@ -10738,6 +11237,10 @@ function renderWorkoutOverview(panel) {
   $$('[data-wo-open]', panel).forEach((row) => row.addEventListener('click', () => {
     const idx = session.exercises.findIndex((e) => e.name === row.dataset.woOpen);
     if (idx !== -1) { liveWorkoutScreen = idx; resetExerciseDetailInput(session.exercises[idx]); renderLiftsTab(); }
+  }));
+  $$('[data-wo-swap]', panel).forEach((btn) => btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openSmartSwap(btn.dataset.woSwap);
   }));
 }
 
@@ -10770,6 +11273,8 @@ let exerciseDetailInput = { weight: '', reps: '', distance: '', durationSeconds:
 let exerciseDetailCueExpanded = false;
 let exerciseDetailTodayExpanded = false; // "Today's lifts" disclosure - what else got logged today, shown without leaving this exercise
 let exerciseDetailJustFinished = false; // shows the PR/estimated-max summary in place of the sets table right after the last set
+let editingLiveSetIndex = null; // index into ex.setsLogged being edited inline, or null
+let editingLiveSetForm = { weight: '', reps: '' };
 
 function resetExerciseDetailInput(ex) {
   const lastSet = ex.setsLogged[ex.setsLogged.length - 1];
@@ -10786,7 +11291,9 @@ function resetExerciseDetailInput(ex) {
   exerciseDetailCueExpanded = false;
   exerciseDetailTodayExpanded = false;
   todaysLiftsRemoveConfirm = null;
+  goalOverrideEditing = false;
   exerciseDetailJustFinished = false;
+  editingLiveSetIndex = null;
 }
 
 // Today's lifts other than the one currently being logged - pulled from
@@ -10892,7 +11399,6 @@ function renderExerciseDetailScreen(panel, idx) {
   const def = exerciseDefFor(ex.name);
   const total = session.exercises.length;
   const lastTime = lastTimeLabelFor(ex.name, true);
-  const goal = computeDoubleProgressionGoal(ex.name, ex.repRangeString);
   const rest = wlsRestTimeRemainingMs();
   const restSecs = Math.ceil(rest / 1000);
 
@@ -10915,11 +11421,11 @@ function renderExerciseDetailScreen(panel, idx) {
           <h3 style="margin:0 0 0.2rem;">${esc(ex.name)}${exerciseDetailJustFinished && lastTimeIsPr(ex.name) ? ` <span class="pill-soft">★ New PR</span>` : ''}</h3>
           <div class="muted small">${esc(def?.equipment || '')}${ex.repRangeString ? ` &middot; ${ex.setsLogged.length + 1 <= (ex.prescribedSets || 3) ? ex.prescribedSets || 3 : ex.setsLogged.length} × ${esc(ex.repRangeString)}` : ''}</div>
           ${lastTime ? `<div class="muted small" style="cursor:pointer;" id="exLastTimeCopy" data-ex-last-weight="${lastTime.weight}" data-ex-last-reps="${lastTime.repsPerSet[lastTime.repsPerSet.length - 1]}">Last: ${esc(lastTime.label)} <span style="text-decoration:underline;">(tap to copy)</span></div>` : `<div class="muted small">First time logging this one</div>`}
-          ${goal ? `<div class="muted small">Goal: ${toDisplayWeight(goal.weight).value} × ${goal.reps}</div>` : ''}
+          ${goalLineHtml(ex)}
         </div>
       </div>
 
-      ${exerciseDetailJustFinished ? exerciseFinishedSummaryHtml(ex) : exerciseSetsTableHtml(ex, def)}
+      ${exerciseDetailJustFinished ? exerciseFinishedSummaryHtml(ex) : exerciseSetsTableHtml(ex, def, false, idx)}
 
       ${supersetPartners.map((partner) => `<div style="margin-top:0.75rem;padding-top:0.75rem;border-top:1px solid var(--border);">
         <strong class="small">${esc(partner.name)}</strong>
@@ -10931,8 +11437,9 @@ function renderExerciseDetailScreen(panel, idx) {
         <button class="btn-link" id="exFinishExerciseBtn">${ex.setsLogged.length > 0 ? 'Finish exercise' : 'Skip exercise'} &rarr;</button>
       </div>` : ''}
 
-      <div class="row" style="justify-content:space-between;align-items:center;margin-top:0.75rem;gap:0.5rem;">
+      <div class="row" style="justify-content:space-between;align-items:center;margin-top:0.75rem;gap:0.5rem;flex-wrap:nowrap;">
         <button class="btn btn-sm btn-ghost" id="exTodayToggleBtn">Today's lifts ${exerciseDetailTodayExpanded ? '▲' : '▼'}</button>
+        <button class="btn btn-sm btn-ghost" id="exSwapBtn">Swap exercise</button>
         <button class="btn btn-sm btn-ghost" id="exCueToggleBtn">Cue ${exerciseDetailCueExpanded ? '▲' : '▼'}</button>
       </div>
       ${exerciseDetailTodayExpanded ? `<div style="margin-top:0.4rem;">${todaysOtherLiftsHtml(ex.name)}</div>` : ''}
@@ -10956,6 +11463,7 @@ function renderExerciseDetailScreen(panel, idx) {
   $('#exOverviewBackBtn').addEventListener('click', () => { liveWorkoutScreen = 'overview'; renderLiftsTab(); });
   $('#exTodayToggleBtn').addEventListener('click', () => { exerciseDetailTodayExpanded = !exerciseDetailTodayExpanded; todaysLiftsRemoveConfirm = null; renderLiftsTab(); });
   wireTodaysOtherLiftsEvents(panel);
+  wireGoalLineEvents(panel, ex);
   const lastCopyEl = $('#exLastTimeCopy', panel);
   if (lastCopyEl) lastCopyEl.addEventListener('click', () => {
     exerciseDetailInput.weight = String(toDisplayWeight(Number(lastCopyEl.dataset.exLastWeight)).value);
@@ -10981,8 +11489,79 @@ function renderExerciseDetailScreen(panel, idx) {
   if (logBtn) logBtn.addEventListener('click', () => logCurrentSet(idx));
   const finishBtn = $('#exFinishExerciseBtn', panel);
   if (finishBtn) finishBtn.addEventListener('click', () => finishCurrentExercise(idx));
+  const swapBtn = $('#exSwapBtn', panel);
+  if (swapBtn) swapBtn.addEventListener('click', () => openSmartSwap(ex.name));
   const nextBtn = $('#exNextExerciseBtn', panel);
   if (nextBtn) nextBtn.addEventListener('click', () => goToNextExercise(idx));
+  $$('[data-live-set-edit]', panel).forEach((row) => row.addEventListener('click', () => openLiveSetEdit(ex, Number(row.dataset.liveSetEdit))));
+  const liveSetWeightInput = $('#liveSetEditWeight', panel);
+  if (liveSetWeightInput) liveSetWeightInput.addEventListener('input', (e) => { editingLiveSetForm.weight = e.target.value; });
+  const liveSetRepsInput = $('#liveSetEditReps', panel);
+  if (liveSetRepsInput) liveSetRepsInput.addEventListener('input', (e) => { editingLiveSetForm.reps = e.target.value; });
+  const liveSetSaveBtn = $('#liveSetEditSaveBtn', panel);
+  if (liveSetSaveBtn) liveSetSaveBtn.addEventListener('click', () => saveLiveSetEdit(idx));
+  const liveSetCancelBtn = $('#liveSetEditCancelBtn', panel);
+  if (liveSetCancelBtn) liveSetCancelBtn.addEventListener('click', () => { editingLiveSetIndex = null; renderLiftsTab(); });
+  const liveSetRemoveBtn = $('#liveSetEditRemoveBtn', panel);
+  if (liveSetRemoveBtn) liveSetRemoveBtn.addEventListener('click', () => removeLiveSet(idx));
+}
+
+// Opens inline edit for one already-logged set of the exercise currently
+// being viewed (phone-native "tap to fix a typo" - never touches a past
+// session's own saved row, only today's still-open live session).
+function openLiveSetEdit(ex, i) {
+  const s = ex.setsLogged[i];
+  if (!s) return;
+  editingLiveSetIndex = i;
+  editingLiveSetForm = { weight: s.weight != null ? String(toDisplayWeight(s.weight).value) : '', reps: String(s.reps) };
+  renderLiftsTab();
+}
+
+// Reps are this one set's own; weight is shared across the whole
+// exercise for the day (reset-schema.sql: lifts.weight is one value per
+// exercise per day, not per set) - editing it here cascades to every
+// set already logged today for this exercise so the stored row and what
+// every set's own weight field says never drift apart.
+async function saveLiveSetEdit(idx) {
+  const session = liveWorkoutSession;
+  const ex = session?.exercises?.[idx];
+  const s = ex?.setsLogged?.[editingLiveSetIndex];
+  if (!s) { editingLiveSetIndex = null; renderLiftsTab(); return; }
+  const trackingType = ex.trackingType || exerciseDefFor(ex.name)?.tracking || 'weight_reps';
+  const newReps = Number(editingLiveSetForm.reps);
+  if (!newReps) return;
+  s.reps = newReps;
+  if (trackingType === 'distance_time') s.distance = editingLiveSetForm.distance ?? s.distance;
+  if (trackingType === 'weight_reps' || trackingType === 'bodyweight_reps') {
+    const newWeight = fromDisplayWeight(editingLiveSetForm.weight);
+    if (editingLiveSetForm.weight !== '' && !Number.isNaN(newWeight)) {
+      ex.weight = newWeight;
+      ex.setsLogged.forEach((set) => { set.weight = newWeight; });
+    }
+  }
+  editingLiveSetIndex = null;
+  wlsSave(session);
+  renderLiftsTab();
+  await wlsSyncExercise(idx);
+}
+
+async function removeLiveSet(idx) {
+  const session = liveWorkoutSession;
+  const ex = session?.exercises?.[idx];
+  if (!ex || editingLiveSetIndex == null) return;
+  ex.setsLogged.splice(editingLiveSetIndex, 1);
+  editingLiveSetIndex = null;
+  wlsSave(session);
+  renderLiftsTab();
+  if (ex.setsLogged.length) {
+    await wlsSyncExercise(idx);
+  } else if (ex.liftRowId) {
+    // The last set for this exercise today was just removed - nothing
+    // left to sync, so the row itself goes rather than left as a 0-set
+    // ghost that would still count in today's totals.
+    const { error } = await supabase.from('lifts').delete().eq('id', ex.liftRowId);
+    if (!error) { ex.liftRowId = null; wlsSave(session); await loadLifts(); renderDashboard(); }
+  }
 }
 
 function lastTimeIsPr(name) {
@@ -10993,14 +11572,38 @@ function lastTimeIsPr(name) {
   return !!todayBest && (!priorBest || todayBest.weight > priorBest.weight);
 }
 
-function exerciseSetsTableHtml(ex, def, compact) {
+// Each logged set is tap-to-edit (reps, and - since this schema stores one
+// weight per exercise per day, not per set, see reset-schema.sql - a
+// weight edit cascades to every set already logged today for this
+// exercise, keeping that invariant intact rather than drifting out of
+// sync with it). Only the exercise currently being logged gets this
+// (compact=true, the superset partner's stacked table, stays read-only).
+function exerciseSetsTableHtml(ex, def, compact, idx) {
   const trackingType = ex.trackingType || def?.tracking || 'weight_reps';
-  const rows = ex.setsLogged.map((s, i) => `
-    <div class="row mono" style="justify-content:space-between;padding:0.3rem 0;">
+  const rows = ex.setsLogged.map((s, i) => {
+    if (!compact && editingLiveSetIndex === i) {
+      return `<div style="padding:0.3rem 0;">
+        <div class="row" style="align-items:center;gap:0.4rem;">
+          <span class="muted mono">${i + 1}</span>
+          ${trackingType === 'time' ? `<input class="input mono" id="liveSetEditReps" type="number" placeholder="Seconds" value="${esc(editingLiveSetForm.reps)}" style="width:80px;">`
+            : trackingType === 'bodyweight_reps' ? `<input class="input mono" id="liveSetEditReps" type="number" placeholder="Reps" value="${esc(editingLiveSetForm.reps)}" style="width:70px;">`
+            : trackingType === 'distance_time' ? `<input class="input mono" id="liveSetEditReps" type="number" placeholder="Seconds" value="${esc(editingLiveSetForm.reps)}" style="width:80px;">`
+            : `<input class="input mono" id="liveSetEditWeight" type="number" placeholder="Weight" value="${esc(editingLiveSetForm.weight)}" style="width:80px;">
+               <input class="input mono" id="liveSetEditReps" type="number" placeholder="Reps" value="${esc(editingLiveSetForm.reps)}" style="width:70px;">`}
+        </div>
+        <div class="row" style="gap:0.4rem;margin-top:0.3rem;padding-left:1.4rem;">
+          <button class="chip" id="liveSetEditSaveBtn">Save</button>
+          <button class="chip" id="liveSetEditCancelBtn">Cancel</button>
+          <button class="chip" id="liveSetEditRemoveBtn" style="color:var(--danger);">Remove</button>
+        </div>
+      </div>`;
+    }
+    return `<div class="row mono" style="justify-content:space-between;padding:0.3rem 0;${compact ? '' : 'cursor:pointer;'}" ${compact ? '' : `data-live-set-edit="${i}"`}>
       <span class="muted">${i + 1}</span>
       ${trackingType === 'time' ? `<span>${s.reps}s</span>` : trackingType === 'bodyweight_reps' ? `<span>${s.reps} reps</span>` : trackingType === 'distance_time' ? `<span>${s.distance ?? ''} / ${s.reps}s</span>` : `<span>${toDisplayWeight(s.weight).value} × ${s.reps}</span>`}
-      <span>✓</span>
-    </div>`).join('');
+      <span>${compact ? '✓' : '✓ <span class="muted" style="text-decoration:underline;font-size:0.8em;">edit</span>'}</span>
+    </div>`;
+  }).join('');
   const nextSetNum = ex.setsLogged.length + 1;
   // The log-set button lives inline here, next to the inputs it commits -
   // not pinned to the bottom of the screen, where the on-screen keyboard
@@ -11667,6 +12270,7 @@ function wlsAddExercise(name, opts = {}) {
       prescribedSets: opts.prescribedSets ?? null,
       trackingType: opts.trackingType || 'weight_reps', liftRowId: null, done: false,
       supersetGroup: opts.supersetGroup ?? null, setsLogged: [],
+      targetOverride: null, // {weight, reps} | null - this session's own tap-to-override of the Goal line, see effectiveGoalFor()
     });
     idx = session.exercises.length - 1;
   }
@@ -13559,6 +14163,433 @@ const BLOCK_SCHEME = {
 const PHASE_POOL = { hypertrophy: 'hypertrophy', strength: 'strength', deload: 'hypertrophy', maintenance: 'hypertrophy', peak: 'strength', taper: 'strength' };
 const BLOCK_WEEK_STRIP = ['Base', '+Sets', '+Sets', 'Deload'];
 
+// ══════════════════════════════════════════════════════════════════════
+// PROGRAM_RULES_ENGINE_START — Krafft SMART PROGRAM batch, Phase 1.
+// ══════════════════════════════════════════════════════════════════════
+// Single source of truth for every progression/deload/missed-session/
+// welcome-back/weekly-volume/swap-ranking number (principle 3). Every
+// function below is pure - sessions/plan/today's date in, a suggestion
+// out, no Supabase/DOM access, no AI - so scripts/test-program-rules.mjs
+// can extract this exact block by its start/end markers and unit-test it
+// directly against index.html, with no second copy of the logic to keep
+// in sync (see docs/smart-program-audit.md's Phase 1 note on why a
+// marker-delimited block beats either inlining untested logic or forking
+// a parallel .mjs copy).
+//
+// Rep range source: this batch's own spec says "if goals is not merged
+// yet, default to the size goal's 6-15 and say so" - GOALS_CONFIG isn't
+// on this branch (the goals batch is still unmerged), so
+// repRangeForBlock() falls back to DEFAULT_REP_RANGE below. The typeof
+// guard means this starts reading the real per-goal range automatically
+// the moment GOALS_CONFIG lands from a future merge, with no code change
+// needed here - only re-check then that its shape (goal.repsMain, a
+// "lo-hi" string) still parses the same way.
+const DEFAULT_REP_RANGE = { min: 6, max: 15 }; // the size goal's 6-15, per this batch's own fallback instruction
+function repRangeForBlock(block) {
+  if (typeof GOALS_CONFIG !== 'undefined') {
+    const goal = typeof goalForBlock === 'function' ? goalForBlock(block) : null;
+    const cfg = goal && GOALS_CONFIG[goal];
+    const parsed = cfg && typeof cfg.repsMain === 'string' ? cfg.repsMain.match(/(\d+)\s*-\s*(\d+)/) : null;
+    if (parsed) return { min: Number(parsed[1]), max: Number(parsed[2]) };
+  }
+  return DEFAULT_REP_RANGE;
+}
+
+const PROGRAM_RULES_CONFIG = {
+  progression: {
+    dropPercentRange: { min: 0.05, max: 0.10 }, // "drop 5 to 10%" - roundToStep() below always lands inside this range once rounded to what the equipment can load
+    evidenceId: 'double_progression_welcomeback_swap',
+  },
+  // "Practical defaults" per the rules table - no evidence id (not a
+  // research claim, nothing to cite).
+  weightSteps: {
+    lb: { barbellUpper: 5, barbellLower: 10, dumbbell: 5, machineOrCable: 5 },
+    kg: { barbellUpper: 2.5, barbellLower: 5, dumbbell: 2.5, machineOrCable: 2.5 },
+  },
+  block: { minWeeks: 4, maxWeeks: 8, defaultWeeks: 6, deloadIsLastWeek: true, evidenceId: 'deloading' },
+  deload: {
+    setsMultiplier: 0.6, // "sets -40%", round up, min 1 - see applyDeloadToSets()
+    weightMultiplier: 0.9, // "weight -10%"
+    minRepsInReserve: 4, // "4+ reps left"
+    reactiveTrigger: { fractionOfMainLifts: 0.8, consecutiveSessions: 2 }, // "down on at least 4 of 5 main lifts across 2 consecutive sessions"
+    evidenceId: 'deloading',
+  },
+  missedSession: { foldMaxAddedMinutes: 15, evidenceId: 'frequency' },
+  welcomeBack: {
+    // 14-27 days -> 90%, 28+ -> 80%, "then normal" (< 14 days doesn't
+    // trigger welcome-back at all - just normal progression).
+    tiers: [
+      { minDays: 14, maxDays: 27, weightMultiplier: 0.9 },
+      { minDays: 28, maxDays: Infinity, weightMultiplier: 0.8 },
+    ],
+    evidenceId: 'double_progression_welcomeback_swap',
+  },
+  // targetBand: "size 10-20" per this batch's own fallback instruction
+  // (same numbers as the pre-existing WEEKLY_SETS_GUIDELINE, so the two
+  // don't show conflicting guidance side by side); emphasisBonus: "+4"
+  // for a block's own priority muscles (active_training_block.priorities
+  // - already-built data, not a new field).
+  weeklyVolume: { primaryMuscleWeight: 1, secondaryMuscleWeight: 0.5, targetBand: { low: 10, high: 20 }, emphasisBonus: 4, evidenceId: 'weekly_volume' },
+  smartSwap: {
+    rankOrder: ['same_primary_muscle', 'same_movement_pattern', 'available_equipment', 'same_tracking_type', 'not_already_in_workout', 'previously_done'],
+    evidenceId: 'double_progression_welcomeback_swap',
+  },
+};
+
+// Rounds to whatever the equipment can actually load (principle: "no
+// hardcoded numbers elsewhere" - every caller goes through this rather
+// than rounding ad hoc). minutesPerUnit isn't relevant here; step is
+// already in display units (lb or kg) from weightStepFor().
+function roundToStep(value, step) {
+  if (!step) return Math.round(value);
+  return Math.round(value / step) * step;
+}
+
+// equipment: catalog's own `equipment` string (Barbell/Dumbbell/Machine/
+// Cable/Bodyweight/...). isLowerBody: caller's call (quads/hamstrings/
+// glutes/calves muscle_map_key = lower body) - barbell is the only
+// equipment type this config splits upper vs lower ("10 lb lower body").
+function weightStepFor(equipment, isLowerBody, unit) {
+  const table = unit === 'kg' ? PROGRAM_RULES_CONFIG.weightSteps.kg : PROGRAM_RULES_CONFIG.weightSteps.lb;
+  const eq = (equipment || '').toLowerCase();
+  if (eq === 'barbell') return isLowerBody ? table.barbellLower : table.barbellUpper;
+  if (eq === 'dumbbell') return table.dumbbell;
+  if (eq === 'machine' || eq === 'cable') return table.machineOrCable;
+  return table.barbellUpper; // bodyweight/other: nextTargets() never actually uses this for a bodyweight exercise (see "add reps then load" below), kept as a harmless fallback for any other caller
+}
+
+// Classifies one already-logged session against the active rep range -
+// 'top' (every set reached the top), 'below' (at least one set missed
+// the bottom), otherwise 'short' (between the two, same weight next
+// time, +1 rep where short).
+function sessionStatus(repsPerSet, repRange) {
+  if (!repsPerSet || !repsPerSet.length) return 'short';
+  if (repsPerSet.every((r) => r >= repRange.max)) return 'top';
+  if (repsPerSet.some((r) => r < repRange.min)) return 'below';
+  return 'short';
+}
+
+// The single rule "Same rule for every lift" (phone 1) - everything the
+// goal line and "log one set" show comes from this one function.
+// history: ascending-by-date array of {date, weight, reps_per_set,
+// trackingType}. repRange: {min,max} from repRangeForBlock(). weightStep:
+// from weightStepFor() - callers pass trackingType === 'bodyweight_reps'
+// through unchanged; see the dedicated branch below for why.
+function nextTargets(history, repRange, weightStep) {
+  if (!history || !history.length) {
+    return { action: 'first_session', weight: null, reps: null, note: 'No history yet for this exercise - log a session to get a target.' };
+  }
+  const last = history[history.length - 1];
+  const lastReps = last.reps_per_set && last.reps_per_set.length ? last.reps_per_set : [last.reps];
+  const lastStatus = sessionStatus(lastReps, repRange);
+  const prev = history.length > 1 ? history[history.length - 2] : null;
+  const prevReps = prev ? (prev.reps_per_set && prev.reps_per_set.length ? prev.reps_per_set : [prev.reps]) : null;
+  const prevStatus = prevReps ? sessionStatus(prevReps, repRange) : null;
+
+  // "Missed the bottom twice in a row -> drop 5-10%" - both of the last
+  // two sessions missed the bottom at the SAME weight (a weight that
+  // already dropped since the last miss is being given a fresh chance,
+  // not dropped again on top of itself).
+  if (lastStatus === 'below' && prevStatus === 'below' && prev.weight === last.weight) {
+    const dropped = roundToStep(last.weight * (1 - PROGRAM_RULES_CONFIG.progression.dropPercentRange.max), weightStep);
+    // Never round a drop UP to the starting weight on a tiny weightStep -
+    // if rounding erases the whole drop, step down one full increment instead.
+    const safeDropped = dropped >= last.weight ? last.weight - weightStep : dropped;
+    return { action: 'drop_weight', weight: Math.max(weightStep, safeDropped), reps: repRange.min, note: 'Missed the bottom twice in a row. Dropping the weight, then building back up.' };
+  }
+
+  if (lastStatus === 'top') {
+    // Bodyweight: "add reps then load" - progression keeps adding reps
+    // past the top of the range rather than jumping to external load,
+    // since there's no equipment increment to add yet.
+    if (last.trackingType === 'bodyweight_reps') {
+      return { action: 'add_reps_beyond_range', weight: last.weight, reps: Math.max(...lastReps) + 1, note: 'Hit the top on every set. Add a rep next time.' };
+    }
+    return { action: 'add_weight', weight: last.weight + weightStep, reps: repRange.min, note: `Hit the top on every set. Add weight, reps reset to ${repRange.min}.` };
+  }
+
+  // 'short', or a single 'below' not yet repeated - same weight, +1 rep
+  // on whichever sets fell short (capped at the top of the range).
+  const nextReps = lastReps.map((r) => Math.min(repRange.max, r + 1));
+  return { action: 'same_weight_add_rep', weight: last.weight, repsPerSet: nextReps, note: 'Same weight. Add one rep where you fell short.' };
+}
+
+// "Sets -40% (rounded), min 1" / "weight -10%".
+function applyDeloadToSets(sets) {
+  return Math.max(1, Math.ceil(sets * PROGRAM_RULES_CONFIG.deload.setsMultiplier));
+}
+function applyDeloadToWeight(weight, weightStep) {
+  return roundToStep(weight * PROGRAM_RULES_CONFIG.deload.weightMultiplier, weightStep);
+}
+
+// True if e1RM strictly decreased across every consecutive pair in the
+// most recent `sessions` entries of this one exercise's history - the
+// per-exercise half of the reactive-deload trigger.
+function isDownAcrossSessions(history, sessions) {
+  if (!history || history.length < sessions) return false;
+  const recent = history.slice(-sessions);
+  for (let i = 1; i < recent.length; i++) {
+    if (e1RM(recent[i].weight, recent[i].reps) >= e1RM(recent[i - 1].weight, recent[i - 1].reps)) return false;
+  }
+  return true;
+}
+
+// mainLiftHistories: { exerciseName: history[] } for the block's "main"
+// lifts only. Audit note (docs/smart-program-audit.md): generated blocks
+// don't persist a main/accessory role on the final exercise entry, only
+// at generation time - the practical, documented stand-in used here (and
+// by the caller building mainLiftHistories) is movement_type === 'compound'.
+function suggestDeload(mainLiftHistories) {
+  const names = Object.keys(mainLiftHistories || {});
+  const sessions = PROGRAM_RULES_CONFIG.deload.reactiveTrigger.consecutiveSessions;
+  const downCount = names.filter((n) => isDownAcrossSessions(mainLiftHistories[n], sessions)).length;
+  const threshold = Math.ceil(names.length * PROGRAM_RULES_CONFIG.deload.reactiveTrigger.fractionOfMainLifts);
+  return { suggested: names.length > 0 && downCount >= threshold, downCount, totalMainLifts: names.length };
+}
+
+// Preview numbers for the deload screen (phone 3) - "This week as a
+// deload: Exercises same / Sets -40% / Weight -10% / Effort 4+ reps left".
+function deloadPreview(baselineSessionMinutes) {
+  const cfg = PROGRAM_RULES_CONFIG.deload;
+  return {
+    exercises: 'same',
+    setsChange: `${Math.round((1 - cfg.setsMultiplier) * 100)}%`,
+    weightChange: `${Math.round((1 - cfg.weightMultiplier) * 100)}%`,
+    effort: `${cfg.minRepsInReserve}+ reps left`,
+    sessionMinutes: baselineSessionMinutes != null ? { before: baselineSessionMinutes, after: Math.round(baselineSessionMinutes * cfg.setsMultiplier) } : null,
+  };
+}
+
+// Days since the last logged set of ANY exercise, as of todayDateStr -
+// the one input welcomeBack() and the missed-session derivation both need.
+function daysSinceLastWorkout(lifts, todayDateStr) {
+  if (!lifts || !lifts.length) return null;
+  const lastDate = lifts.reduce((max, l) => (l.date > max ? l.date : max), lifts[0].date);
+  return Math.round((new Date(`${todayDateStr}T00:00:00`) - new Date(`${lastDate}T00:00:00`)) / 86400000);
+}
+
+// "14-27 days: 90%; 28+: 80%; then normal" - null means no welcome-back
+// treatment applies (under 14 days, or never trained before).
+function welcomeBack(daysSince) {
+  if (daysSince == null) return null;
+  const tier = PROGRAM_RULES_CONFIG.welcomeBack.tiers.find((t) => daysSince >= t.minDays && daysSince <= t.maxDays);
+  if (!tier) return null;
+  return { daysSince, weightMultiplier: tier.weightMultiplier, sets: 'as_planned', then: 'normal_targets' };
+}
+
+// today's effective block-day index as a full day object, honoring this
+// week's overrides - one row per day, Mon-Sun, for the block timeline and
+// the missed-session check. lifts: this user's full lift history (any
+// date). Returns [{date, dayIndex, status}], status one of
+// rest/done/missed/today/planned. "missed" is derived here, every time -
+// never written to the database as a failure record (principle 2/5 and
+// the spec's own "derived, not stored" instruction).
+function planWeek(block, overrides, lifts, todayDateStr) {
+  const base = new Date(`${todayDateStr}T00:00:00`);
+  const monday = new Date(base);
+  monday.setDate(base.getDate() - ((base.getDay() + 6) % 7));
+  const loggedDates = new Set((lifts || []).map((l) => l.date));
+  const days = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(monday);
+    d.setDate(monday.getDate() + i);
+    const dateStr = localDateStr(d);
+    const dayIndex = effectiveBlockDayIndex(block, dateStr, overrides);
+    const hasLog = loggedDates.has(dateStr);
+    let status;
+    if (dayIndex == null) status = 'rest';
+    else if (hasLog) status = 'done';
+    else if (dateStr === todayDateStr) status = 'today';
+    else if (dateStr < todayDateStr) status = 'missed';
+    else status = 'planned';
+    days.push({ date: dateStr, dayIndex, status });
+  }
+  return days;
+}
+
+// The missed-session sheet's three options (phone 5), each with the
+// preview numbers shown before Apply. plannedWeeklySets/plannedMinutes
+// describe the missed day's own exercises - caller supplies them (from
+// the block day + weeklyVolumeForWeek()) since this function stays a pure
+// number-cruncher, no exercise-pool lookups of its own.
+function missedOptions(missedDayPlannedSets, missedDayMinutes) {
+  return [
+    {
+      key: 'do_it_today',
+      label: 'Do it today',
+      effect: 'Shifts the rest of the week by a day.',
+    },
+    {
+      key: 'skip',
+      label: 'Skip it',
+      effect: `Targets stay. Weekly sets planned: ${missedDayPlannedSets} fewer.`,
+      setsDelta: -missedDayPlannedSets,
+    },
+    {
+      key: 'fold_into_next',
+      label: 'Fold into next day',
+      effect: `Adds about ${Math.min(PROGRAM_RULES_CONFIG.missedSession.foldMaxAddedMinutes, missedDayMinutes)} min. Keeps main lifts, trims accessories.`,
+      addedMinutes: Math.min(PROGRAM_RULES_CONFIG.missedSession.foldMaxAddedMinutes, missedDayMinutes),
+    },
+  ];
+}
+
+// Hard working sets per muscle for one week - primary counts 1, secondary
+// counts 0.5, warm-ups excluded (caller filters those out before calling,
+// same warmup_per_set flag the rest of the app already uses).
+// liftsThisWeek: lifts rows with muscle_map_key/muscle_map_secondary_keys
+// already resolved onto each row (same lookup order as getMuscleGroup:
+// the lift's own override, then the exercise def).
+function weeklyVolumeForWeek(liftsThisWeek) {
+  const totals = {};
+  const add = (key, amount) => { if (key) totals[key] = (totals[key] || 0) + amount; };
+  for (const l of liftsThisWeek || []) {
+    const sets = l.sets || (l.reps_per_set ? l.reps_per_set.length : 0);
+    add(l.primaryMuscleKey, sets * PROGRAM_RULES_CONFIG.weeklyVolume.primaryMuscleWeight);
+    (l.secondaryMuscleKeys || []).forEach((k) => add(k, sets * PROGRAM_RULES_CONFIG.weeklyVolume.secondaryMuscleWeight));
+  }
+  return totals;
+}
+
+// Target band for the weekly-volume bars (phone 7) - the goal's band
+// (default 10-20, "size" goal's own range once GOALS_CONFIG is merged)
+// plus the config's emphasis bonus for a block's own priority muscles.
+// priorities: active_training_block.priorities (already-built data).
+function weeklyVolumeTargetBand(muscleKey, priorities) {
+  const band = PROGRAM_RULES_CONFIG.weeklyVolume.targetBand;
+  const bonus = (priorities || []).includes(muscleKey) ? PROGRAM_RULES_CONFIG.weeklyVolume.emphasisBonus : 0;
+  return { low: band.low + bonus, high: band.high + bonus };
+}
+// 'under' | 'in_range' | 'over' against that band - under is never
+// treated as a failure (brass, not red), only genuinely over target
+// gets the warn color.
+function weeklyVolumeStatus(value, band) {
+  if (value < band.low) return 'under';
+  if (value > band.high) return 'over';
+  return 'in_range';
+}
+
+// Ranks swap candidates per the config's exact order: same primary
+// muscle is REQUIRED (candidates failing it are dropped, not just sorted
+// last); everything else is a soft tie-breaker. candidate shape matches
+// the exercises catalog (muscle_map_key, movement_type, equipment,
+// tracking); inWorkoutNames/triedNames are Sets of exercise names.
+function rankSwaps(exercise, candidates, opts = {}) {
+  const inWorkoutNames = opts.inWorkoutNames || new Set();
+  const triedNames = opts.triedNames || new Set();
+  const userEquipment = opts.userEquipment || null; // array of equipment strings the user has, or null = no filter
+  return candidates
+    .filter((c) => c.name !== exercise.name)
+    .filter((c) => c.muscle_map_key === exercise.muscle_map_key) // required
+    .filter((c) => !userEquipment || userEquipment.includes(c.equipment))
+    .sort((a, b) => {
+      const scoreOf = (c) => {
+        let score = 0;
+        if (c.movement_type === exercise.movement_type) score += 8;
+        if (c.tracking === exercise.tracking) score += 2;
+        if (inWorkoutNames.has(c.name)) score -= 100; // excluded in spirit, kept rankable rather than dropped so callers can still show "already in your workout" if they choose
+        if (triedNames.has(c.name)) score += 1; // "prefer ones the user has done before"
+        return score;
+      };
+      return scoreOf(b) - scoreOf(a);
+    });
+}
+
+// Swap step 2's "suggested start weight ONLY from your own history...
+// or a ratio computed from your own history on both exercises... no
+// history -> show no number." ownHistoryOnNew/ownHistoryOnOld are this
+// user's own lift history (may be empty) for the new and current
+// exercise respectively.
+// Phase 3.1: additive, nullable block fields - block number, block length
+// (weeks), and the date THIS block number started (separate from
+// createdDate so "run it again" can start a fresh block without losing
+// the original start date, though for a block that has never been rerun
+// the two are the same day). Existing blocks made before these fields
+// existed get the defaults here, in memory, every time they're read; the
+// caller persists them to profiles.active_training_block the first time
+// the block view is actually opened - never retroactively for every
+// block at once (the spec's own "never retroactively" instruction).
+function ensureBlockMeta(block) {
+  if (!block) return block;
+  return {
+    ...block,
+    blockNumber: block.blockNumber || 1,
+    blockLength: block.blockLength || PROGRAM_RULES_CONFIG.block.defaultWeeks,
+    blockStartDate: block.blockStartDate || block.createdDate,
+    deload: block.deload || null, // the one-week overlay, {startedDate, reason: 'scheduled'|'reactive'} | null
+    deloadSnoozedUntil: block.deloadSnoozedUntil || null,
+  };
+}
+
+// Which calendar week of the block (1..blockLength) "today" falls in -
+// generalizes the old hardcoded "Week X/4" display to the config's 4-8
+// week range. Clamped to blockLength so a block that's run long (missed
+// the review) still reads as "week L", not an out-of-range number.
+function weekInBlockFor(block, dateStr) {
+  const length = block.blockLength || PROGRAM_RULES_CONFIG.block.defaultWeeks;
+  const start = new Date(`${block.blockStartDate || block.createdDate}T00:00:00`);
+  const today = new Date(`${dateStr}T00:00:00`);
+  const daysSince = Math.round((today - start) / 86400000);
+  return Math.min(length, Math.max(1, Math.floor(Math.max(0, daysSince) / 7) + 1));
+}
+
+// True once the block's full duration (including its deload week) has
+// elapsed - the block-review screen's trigger (phone 4).
+function blockHasEnded(block, dateStr) {
+  const length = block.blockLength || PROGRAM_RULES_CONFIG.block.defaultWeeks;
+  const start = new Date(`${block.blockStartDate || block.createdDate}T00:00:00`);
+  const today = new Date(`${dateStr}T00:00:00`);
+  const daysSince = Math.round((today - start) / 86400000);
+  return daysSince >= length * 7;
+}
+
+// One entry per week, 1..blockLength, for the week-dots strip (phone 2) -
+// status is 'done' | 'current' | 'upcoming', isDeload flags the last week
+// (drawn dashed) when the config says the last week is a deload.
+function blockWeekStates(block, dateStr) {
+  const length = block.blockLength || PROGRAM_RULES_CONFIG.block.defaultWeeks;
+  const current = weekInBlockFor(block, dateStr);
+  const states = [];
+  for (let w = 1; w <= length; w++) {
+    states.push({
+      week: w,
+      isDeload: w === length && PROGRAM_RULES_CONFIG.block.deloadIsLastWeek,
+      status: w < current ? 'done' : w === current ? 'current' : 'upcoming',
+    });
+  }
+  return states;
+}
+
+// The deload overlay actually in effect today, or null - a deload only
+// stays "active" for the 7 days starting on its own startedDate, after
+// which it lapses on its own (no explicit clear needed, so a stale
+// profiles row never leaves a deload stuck on forever).
+function currentDeload(block, dateStr) {
+  if (!block.deload) return null;
+  const started = new Date(`${block.deload.startedDate}T00:00:00`);
+  const today = new Date(`${dateStr}T00:00:00`);
+  const daysSince = Math.round((today - started) / 86400000);
+  return daysSince >= 0 && daysSince < 7 ? block.deload : null;
+}
+
+function suggestSwapStartWeight(ownHistoryOnNew, ownHistoryOnOld) {
+  if (ownHistoryOnNew && ownHistoryOnNew.length) {
+    const last = ownHistoryOnNew[ownHistoryOnNew.length - 1];
+    return { weight: last.weight, reps: last.reps_per_set || [last.reps], source: 'own_history_on_new' };
+  }
+  if (ownHistoryOnOld && ownHistoryOnOld.length) {
+    // No ratio can be computed without having trained BOTH exercises at
+    // least once - with only the old exercise's history, there is
+    // nothing to ratio against, so this still falls through to "no
+    // number" rather than inventing one. (A real ratio needs historical
+    // overlap on both lifts, which ownHistoryOnNew's emptiness rules out
+    // by definition here.)
+    return { weight: null, reps: null, source: 'none', note: 'start light' };
+  }
+  return { weight: null, reps: null, source: 'none', note: 'start light' };
+}
+// PROGRAM_RULES_ENGINE_END
+
 function blockSplitTemplate(days) {
   if (days <= 3) return [
     { label: 'Full Body A', groups: ['push', 'pull', 'legs'] },
@@ -15431,6 +16462,22 @@ let blockBuilderPreview = null;
 let blockBuilderExpandedDayIndex = -1;
 let blockBuilderViewingActive = false;
 let blockBuilderStarting = false;
+
+// Smart Program batch, Phase 3 (phones 2-4) - block view, deload
+// suggestion, block review. All three are reached from the block summary
+// card's "View block" button (renderBlockView decides which one to show).
+let showBlockView = false;
+let showDeloadScreen = false; // true while the deload suggestion screen (phone 3) is open
+let blockLengthEditing = false; // inline "Change it in Edit program" chip row open on the block view
+
+// Smart Program batch, Phase 6 (phones 8-9) - smart swap, reached from
+// the exercise detail screen and the live-workout overview row.
+let showSmartSwap = false;
+let smartSwapStep = 1; // 1 (reason + ranked matches) | 2 (start weight + scope)
+let smartSwapExerciseName = null; // the exercise being swapped out
+let smartSwapReason = null; // one of SWAP_REASONS' keys, or null
+let smartSwapPickedName = null; // the candidate chosen in step 1
+let smartSwapScope = null; // 'just_today' | 'replace_version' | null
 // Manual per-instance overrides UI state (substitute/add/remove exercise,
 // edit sets/reps) — a one-off adjustment to the current plan, never the
 // rule engine. Keyed by "dayIndex:exerciseIndex" so each lives independent
@@ -15573,14 +16620,13 @@ function blockBuilderSummaryCardHtml() {
       <button class="btn btn-sm" id="blockBuilderOpenBtn">Build a block</button>
     </div>`;
   }
-  const start = new Date(`${active.createdDate}T00:00:00`);
-  const today = new Date(`${localDateStr()}T00:00:00`);
-  const daysSince = Math.round((today - start) / 86400000);
-  const weekNum = Math.min(4, Math.floor(Math.max(0, daysSince) / 7) + 1);
+  const meta = ensureBlockMeta(active);
+  const weekNum = weekInBlockFor(meta, localDateStr());
+  const onDeload = !!currentDeload(meta, localDateStr());
   const focusOpt = BLOCK_FOCUS_OPTIONS.find((o) => o.key === active.focus);
   const focusName = focusOpt ? focusOpt.name : (PLAN_PHASE_TYPES[active.focus]?.name || active.focus);
   // When a Plan is driving the current block, its phase index is the
-  // more meaningful progress indicator than the block's own Week X/4 —
+  // more meaningful progress indicator than the block's own Week X/L —
   // both are shown so the two cards read as connected. The block's own
   // End button is hidden in this state (see planSummaryCardHtml's End
   // Plan button below) so a user can't orphan the plan by ending just
@@ -15590,7 +16636,7 @@ function blockBuilderSummaryCardHtml() {
   return `<div class="card">
     <div class="row" style="justify-content:space-between;align-items:center;">
       <h3 style="margin:0;">Training Block</h3>
-      <span class="muted small">Week ${weekNum}/4 · ${esc(BLOCK_WEEK_STRIP[weekNum - 1])}</span>
+      <span class="muted small">Week ${weekNum}/${meta.blockLength}${onDeload ? ' · Deload' : ''}</span>
     </div>
     <p class="muted small" style="margin-top:0.25rem;">${esc(focusName)} · ${esc(blockSplitName(active.days))}${planContext}</p>
     <div class="row" style="margin-top:0.5rem;">
@@ -15608,14 +16654,7 @@ function wireBlockBuilderSummaryEvents(panel) {
     renderLiftsTab();
   });
   const viewBtn = $('#blockBuilderViewBtn', panel);
-  if (viewBtn) viewBtn.addEventListener('click', () => {
-    blockBuilderPreview = state.profile.active_training_block;
-    blockBuilderExpandedDayIndex = -1;
-    blockBuilderViewingActive = true;
-    blockBuilderStep = 3;
-    showBlockBuilder = true;
-    renderLiftsTab();
-  });
+  if (viewBtn) viewBtn.addEventListener('click', openBlockView);
   const endBtn = $('#blockBuilderEndBtn', panel);
   if (endBtn) endBtn.addEventListener('click', async () => {
     const { error } = await supabase.from('profiles').update({ active_training_block: null }).eq('id', state.user.id);
@@ -15623,6 +16662,462 @@ function wireBlockBuilderSummaryEvents(panel) {
     state.profile = { ...state.profile, active_training_block: null };
     renderLiftsTab();
   });
+}
+
+// Persists ensureBlockMeta()'s defaults the first time they're actually
+// missing - "existing programs start as Block 1, week 1 the first time
+// they are opened after the update, never retroactively" (phase 3.1):
+// this only ever writes when opening the block view finds a gap, never
+// as a batch migration.
+async function openBlockView() {
+  const active = state.profile?.active_training_block;
+  if (!active) return;
+  const meta = ensureBlockMeta(active);
+  const changed = meta.blockNumber !== (active.blockNumber || null) || meta.blockLength !== (active.blockLength || null) || meta.blockStartDate !== (active.blockStartDate || null);
+  if (changed) {
+    const { error } = await supabase.from('profiles').update({ active_training_block: meta }).eq('id', state.user.id);
+    if (!error) state.profile = { ...state.profile, active_training_block: meta };
+  }
+  showBlockView = true;
+  blockLengthEditing = false;
+  setActiveTab('lifts');
+  renderLiftsTab();
+}
+
+// Deduped compound-movement exercise names across the block's own days -
+// the practical "main lifts" stand-in documented in the engine's
+// suggestDeload() comment (generated blocks don't persist a role past
+// generation time).
+function blockMainLiftNames(block) {
+  const names = [];
+  const seen = new Set();
+  (block.blockDays || []).forEach((day) => day.exercises.forEach((ex) => {
+    const def = exerciseDefFor(ex.name);
+    if (def && def.movement_type === 'compound' && !seen.has(ex.name)) { seen.add(ex.name); names.push(ex.name); }
+  }));
+  return names;
+}
+
+// Full (not block-scoped) history per main lift, for suggestDeload()'s
+// "down across the last 2 sessions" check - the trigger looks at recent
+// training regardless of when the current block started.
+function mainLiftHistoriesForBlock(block) {
+  const histories = {};
+  blockMainLiftNames(block).forEach((name) => {
+    histories[name] = state.lifts.filter((l) => l.exercise === name).sort((a, b) => a.date.localeCompare(b.date));
+  });
+  return histories;
+}
+
+// Est. max change "this block so far" (phone 2) - first vs. most recent
+// logged session on this lift SINCE the block started, both run through
+// e1RM (same function session analysis uses - phase 2.3's reuse applies
+// here too). null when nothing's been logged on it yet this block.
+function estMaxChangeInBlock(name, block) {
+  const start = block.blockStartDate || block.createdDate;
+  const history = state.lifts.filter((l) => l.exercise === name && l.date >= start).sort((a, b) => a.date.localeCompare(b.date));
+  if (!history.length) return null;
+  const first = history[0], last = history[history.length - 1];
+  return { from: Math.round(e1RM(first.weight, first.reps)), to: Math.round(e1RM(last.weight, last.reps)) };
+}
+
+function sessionsDoneInBlock(block) {
+  const start = block.blockStartDate || block.createdDate;
+  return new Set(state.lifts.filter((l) => l.date >= start && l.date <= localDateStr()).map((l) => l.date)).size;
+}
+function sessionsPlannedInBlock(block, dateStr) {
+  return (block.blockDays?.length || 0) * weekInBlockFor(block, dateStr);
+}
+
+// Whether to show the deload banner today, and why - null when nothing
+// to suggest right now. A deload already active (currentDeload) or
+// snoozed this week never shows a NEW suggestion on top of itself.
+function deloadSuggestionState(block, dateStr) {
+  if (currentDeload(block, dateStr)) return null;
+  if (block.deloadSnoozedUntil && dateStr < block.deloadSnoozedUntil) return null;
+  const length = block.blockLength || PROGRAM_RULES_CONFIG.block.defaultWeeks;
+  if (weekInBlockFor(block, dateStr) === length && PROGRAM_RULES_CONFIG.block.deloadIsLastWeek && !blockHasEnded(block, dateStr)) {
+    return { reason: 'scheduled' };
+  }
+  const result = suggestDeload(mainLiftHistoriesForBlock(block));
+  return result.suggested ? { reason: 'reactive', downCount: result.downCount, totalMainLifts: result.totalMainLifts } : null;
+}
+
+// "Deload this week" (Apply) - a one-week overlay stored on the block
+// object itself, never a rewrite of blockDays' saved sets/weights
+// (principle 2: past sessions, and the plan's own saved numbers, never
+// change). Read back by currentDeload() wherever the goal line needs to
+// know whether today is a deload day.
+async function applyDeloadNow(reason) {
+  const active = state.profile?.active_training_block;
+  if (!active) return;
+  const next = { ...ensureBlockMeta(active), deload: { startedDate: localDateStr(), reason } };
+  const { error } = await supabase.from('profiles').update({ active_training_block: next }).eq('id', state.user.id);
+  if (error) { toast('Could not start deload: ' + error.message); return; }
+  state.profile = { ...state.profile, active_training_block: next };
+  showDeloadScreen = false;
+  toast('This week is set to a deload.');
+  renderLiftsTab();
+}
+// "Not now" - snoozes the SUGGESTION for 7 days; never touches the plan.
+async function snoozeDeloadSuggestion() {
+  const active = state.profile?.active_training_block;
+  if (!active) return;
+  const next = { ...ensureBlockMeta(active), deloadSnoozedUntil: subtractDays(localDateStr(), -7) };
+  const { error } = await supabase.from('profiles').update({ active_training_block: next }).eq('id', state.user.id);
+  if (error) { toast('Could not snooze: ' + error.message); return; }
+  state.profile = { ...state.profile, active_training_block: next };
+  showDeloadScreen = false;
+  renderLiftsTab();
+}
+
+// Block view (mockup phone 2). Delegates to the block-review screen once
+// the block's full duration (deload week included) has elapsed.
+function renderBlockView(panel) {
+  const active = state.profile?.active_training_block;
+  if (!active) { showBlockView = false; renderLiftsTab(); return; }
+  const block = ensureBlockMeta(active);
+  const today = localDateStr();
+  if (blockHasEnded(block, today)) return renderBlockReview(panel, block);
+
+  const focusOpt = BLOCK_FOCUS_OPTIONS.find((o) => o.key === block.focus);
+  const focusName = block.sourceProgramName || (focusOpt ? focusOpt.name : (PLAN_PHASE_TYPES[block.focus]?.name || block.focus));
+  const weekNum = weekInBlockFor(block, today);
+  const weekStates = blockWeekStates(block, today);
+  const onDeload = !!currentDeload(block, today);
+  const suggestion = deloadSuggestionState(block, today);
+  const mainLifts = blockMainLiftNames(block).slice(0, 2);
+  const sessionsDone = sessionsDoneInBlock(block);
+  const sessionsPlanned = sessionsPlannedInBlock(block, today);
+
+  panel.innerHTML = `
+    <button class="btn-link" id="blockViewBackBtn" style="text-transform:none;text-decoration:underline;">&#8249; Plans</button>
+    <div class="pagetitle" style="margin:0.2rem 0 0.1rem;font-size:1.69rem;">${esc(focusName)}</div>
+    <p class="muted small" style="margin:0 0 0.6rem;">Your version &middot; ${esc(blockSplitName(block.days))} &middot; ${block.days} days</p>
+    <div class="card">
+      <strong>Block ${block.blockNumber} &middot; Week ${weekNum} of ${block.blockLength}</strong>
+      <p class="muted small" style="margin:0.2rem 0 0;">${onDeload ? 'This is a deload week.' : `Deload in week ${block.blockLength}`}</p>
+      <div class="wk-dots">${weekStates.map((w) => `<i class="wk-dot-${w.status}${w.isDeload ? ' wk-dot-deload' : ''}"></i>`).join('')}</div>
+      <p class="muted small" style="margin-top:0.4rem;">Week ${block.blockLength} is a lighter week so you come back fresh.</p>
+      ${suggestion ? `<div class="banner" id="deloadSuggestionBanner" style="cursor:pointer;margin-top:0.6rem;margin-bottom:0;">${suggestion.reason === 'reactive' ? 'Your last sessions were down. A lighter week may help.' : 'This block has reached its deload week.'} <span style="text-decoration:underline;">Review</span></div>` : ''}
+    </div>
+    <div class="card">
+      <div class="mono small" style="text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim);">This block so far</div>
+      ${mainLifts.length ? mainLifts.map((name) => {
+        const chg = estMaxChangeInBlock(name, block);
+        if (!chg) return '';
+        return `<div class="row" style="justify-content:space-between;margin-top:0.4rem;"><span class="small">Est. max, ${esc(name)}</span><span class="mono small">${toDisplayWeight(chg.from).value} &rarr; ${toDisplayWeight(chg.to).value} ${weightUnitLabel()}</span></div>`;
+      }).join('') : `<p class="muted small" style="margin:0.4rem 0 0;">No main-lift sessions logged yet this block.</p>`}
+      <div class="row" style="justify-content:space-between;margin-top:0.4rem;"><span class="small">Sessions done</span><span class="mono small">${sessionsDone} of ${sessionsPlanned}</span></div>
+    </div>
+    <div class="card">
+      ${blockLengthEditing ? `
+        <div class="mono small" style="text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim);margin-bottom:0.4rem;">Block length</div>
+        <div class="chip-row">${[4, 5, 6, 7, 8].map((n) => `<button class="chip ${n === block.blockLength ? 'chip-active' : ''}" data-block-length="${n}">${n}</button>`).join('')}</div>
+      ` : `<p class="muted small" style="margin:0;">Block length: ${block.blockLength} weeks. <span id="blockLengthEditLink" style="text-decoration:underline;cursor:pointer;">Change it</span></p>`}
+      <p class="muted small" style="margin:0.4rem 0 0;" data-why-open="deloading">Why deload? <span style="text-decoration:underline;">Why?</span></p>
+    </div>
+    <div class="card">
+      <button class="btn btn-sm" id="blockViewEditDaysBtn">View / customize days</button>
+      <button class="btn btn-sm btn-ghost" id="blockViewWeeklyVolumeBtn" style="margin-top:0.4rem;">Weekly volume &rsaquo;</button>
+    </div>
+  `;
+  $('#blockViewBackBtn').addEventListener('click', () => { showBlockView = false; showPlansHub = true; renderLiftsTab(); });
+  $('#blockViewWeeklyVolumeBtn').addEventListener('click', () => {
+    showBlockView = false;
+    progressOverviewTab = 'weekly_volume';
+    weeklyVolumeExpandedMuscle = null;
+    renderProgressTab();
+    setActiveTab('progress');
+  });
+  $('#blockViewEditDaysBtn').addEventListener('click', () => {
+    showBlockView = false;
+    blockBuilderPreview = state.profile.active_training_block;
+    blockBuilderExpandedDayIndex = -1;
+    blockBuilderViewingActive = true;
+    blockBuilderStep = 3;
+    showBlockBuilder = true;
+    renderLiftsTab();
+  });
+  const suggestionBanner = $('#deloadSuggestionBanner', panel);
+  if (suggestionBanner) suggestionBanner.addEventListener('click', () => { showDeloadScreen = true; renderLiftsTab(); });
+  const lengthLink = $('#blockLengthEditLink', panel);
+  if (lengthLink) lengthLink.addEventListener('click', () => { blockLengthEditing = true; renderLiftsTab(); });
+  $$('[data-block-length]', panel).forEach((btn) => btn.addEventListener('click', async () => {
+    const n = Number(btn.dataset.blockLength);
+    const next = { ...block, blockLength: n };
+    const { error } = await supabase.from('profiles').update({ active_training_block: next }).eq('id', state.user.id);
+    if (error) { toast('Could not change length: ' + error.message); return; }
+    state.profile = { ...state.profile, active_training_block: next };
+    blockLengthEditing = false;
+    renderLiftsTab();
+  }));
+}
+
+// Deload suggestion screen (mockup phone 3) - reactive and scheduled both
+// land here, same screen, same Apply/Not-now choice, per the mockup's own
+// caption ("the scheduled one in week 6 uses the same screen").
+function renderDeloadScreen(panel) {
+  const active = state.profile?.active_training_block;
+  if (!active) { showDeloadScreen = false; renderLiftsTab(); return; }
+  const block = ensureBlockMeta(active);
+  const today = localDateStr();
+  const suggestion = deloadSuggestionState(block, today) || { reason: 'scheduled' };
+  const todaysOverrides = pruneScheduleOverrides(state.profile?.schedule_overrides_this_week);
+  const todaysDayIdx = effectiveBlockDayIndex(block, today, todaysOverrides);
+  const baselineMinutes = todaysDayIdx != null ? Math.round(block.blockDays[todaysDayIdx].exercises.length * 9) : null;
+  const preview = deloadPreview(baselineMinutes);
+  const message = suggestion.reason === 'reactive'
+    ? `Your last ${PROGRAM_RULES_CONFIG.deload.reactiveTrigger.consecutiveSessions} sessions were down. Est. max dropped on ${suggestion.downCount} of ${suggestion.totalMainLifts} main lifts. A lighter week may help. Your call.`
+    : `This block has reached its scheduled deload week. A lighter week may help. Your call.`;
+  panel.innerHTML = `
+    <button class="btn-link" id="deloadBackBtn" style="text-transform:none;text-decoration:underline;">&#8249; Back</button>
+    <div class="mono" style="text-transform:uppercase;letter-spacing:0.08em;font-weight:700;margin:0.3rem 0 0.2rem;">Deload</div>
+    <p style="margin:0 0 0.8rem;">${esc(message)}</p>
+    <div class="card">
+      <div class="mono small" style="text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim);margin-bottom:0.4rem;">This week as a deload</div>
+      <div class="row" style="justify-content:space-between;padding:0.2rem 0;"><span class="small">Exercises</span><span class="mono small">${esc(preview.exercises)}</span></div>
+      <div class="row" style="justify-content:space-between;padding:0.2rem 0;"><span class="small">Sets per exercise</span><span class="mono small">&minus;${preview.setsChange}</span></div>
+      <div class="row" style="justify-content:space-between;padding:0.2rem 0;"><span class="small">Weight</span><span class="mono small">&minus;${preview.weightChange}</span></div>
+      <div class="row" style="justify-content:space-between;padding:0.2rem 0;"><span class="small">Effort</span><span class="mono small">${esc(preview.effort)}</span></div>
+      ${preview.sessionMinutes ? `<div class="row" style="justify-content:space-between;padding:0.2rem 0;"><span class="small">Session length</span><span class="mono small">${preview.sessionMinutes.before} &rarr; ${preview.sessionMinutes.after} min</span></div>` : ''}
+    </div>
+    <p class="muted small" data-why-open="deloading">These are our defaults. Experts agree on why to deload, not on exact numbers. <span style="text-decoration:underline;">Why?</span></p>
+    <div class="row" style="gap:0.5rem;margin-top:0.5rem;">
+      <button class="btn" id="deloadNotNowBtn" style="flex:1;">Not now</button>
+      <button class="btn btn-primary" id="deloadApplyBtn" style="flex:1;">Deload this week</button>
+    </div>
+  `;
+  $('#deloadBackBtn').addEventListener('click', () => { showDeloadScreen = false; renderLiftsTab(); });
+  $('#deloadNotNowBtn').addEventListener('click', snoozeDeloadSuggestion);
+  $('#deloadApplyBtn').addEventListener('click', () => applyDeloadNow(suggestion.reason));
+}
+
+// End-of-block review (mockup phone 4), shown instead of the normal block
+// view once blockHasEnded() is true.
+function renderBlockReview(panel, block) {
+  const sessions = sessionsDoneInBlock(block);
+  const mainLifts = blockMainLiftNames(block);
+  const wentUp = [];
+  const stalled = [];
+  mainLifts.forEach((name) => {
+    const chg = estMaxChangeInBlock(name, block);
+    if (chg && chg.to > chg.from) wentUp.push({ name, from: chg.from, to: chg.to });
+    if (isExerciseStalled(name)) {
+      const alt = computeSwapAlternatives(exerciseDefFor(name) || { name }, { limit: 1 })[0];
+      stalled.push({ name, alt: alt?.name || null });
+    }
+  });
+  panel.innerHTML = `
+    <button class="btn-link" id="blockReviewDoneBtn" style="text-transform:none;text-decoration:underline;">&#8249; Done</button>
+    <div class="mono" style="text-transform:uppercase;letter-spacing:0.08em;font-weight:700;margin:0.3rem 0 0.1rem;">Block ${block.blockNumber} review</div>
+    <p class="muted small" style="margin:0 0 0.8rem;">${block.blockLength} weeks, ${sessions} session${sessions === 1 ? '' : 's'}</p>
+    ${wentUp.length ? `<div class="card">
+      <div class="mono small" style="text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim);margin-bottom:0.4rem;">Went up</div>
+      ${wentUp.map((w) => `<div class="row" style="justify-content:space-between;padding:0.2rem 0;"><span class="small">${esc(w.name)}</span><span class="mono small">${toDisplayWeight(w.from).value} &rarr; ${toDisplayWeight(w.to).value} ${weightUnitLabel()}</span></div>`).join('')}
+    </div>` : ''}
+    ${stalled.length ? `<div class="card">
+      <div class="mono small" style="text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim);margin-bottom:0.4rem;">Stalled</div>
+      ${stalled.map((s) => `<p style="margin:0.2rem 0;"><strong>${esc(s.name)}</strong></p><p class="muted small" style="margin:0 0 0.4rem;">Try adding a set${s.alt ? `, or swap to ${esc(s.alt)} for the next block.` : '.'}</p>`).join('')}
+    </div>` : ''}
+    <div class="card">
+      <div class="mono small" style="text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim);margin-bottom:0.4rem;">Next block</div>
+      <button class="btn btn-sm" id="blockReviewRunAgainBtn" style="width:100%;margin-bottom:0.4rem;">Run it again with new targets</button>
+      <button class="btn btn-sm btn-ghost" id="blockReviewChangeBtn" style="width:100%;margin-bottom:0.4rem;">Change goal or days</button>
+      <button class="btn btn-sm btn-ghost" id="blockReviewLightWeekBtn" style="width:100%;">Take a light week first</button>
+    </div>
+  `;
+  $('#blockReviewDoneBtn').addEventListener('click', () => { showBlockView = false; showPlansHub = true; renderLiftsTab(); });
+  $('#blockReviewRunAgainBtn').addEventListener('click', async () => {
+    const fresh = generateBlock({ focus: block.focus, priorities: block.priorities, days: block.days, equipment: block.equipment, avoid: block.avoid, poolKey: block.focus });
+    const next = { ...fresh, blockNumber: block.blockNumber + 1, blockLength: block.blockLength, blockStartDate: fresh.createdDate, deload: null, deloadSnoozedUntil: null, sourceProgramId: block.sourceProgramId, sourceProgramName: block.sourceProgramName };
+    const { error } = await supabase.from('profiles').update({ active_training_block: next }).eq('id', state.user.id);
+    if (error) { toast('Could not start the next block: ' + error.message); return; }
+    state.profile = { ...state.profile, active_training_block: next };
+    toast(`Block ${next.blockNumber} started.`);
+    renderLiftsTab();
+  });
+  $('#blockReviewChangeBtn').addEventListener('click', () => {
+    showBlockView = false;
+    resetBlockBuilderState();
+    showBlockBuilder = true;
+    renderLiftsTab();
+  });
+  $('#blockReviewLightWeekBtn').addEventListener('click', async () => {
+    // Extends the block's own timeline by one week so this light week
+    // gets its own deload overlay before the review screen reappears -
+    // the block's saved days/sets are never touched, only the overlay
+    // and the bookkeeping date that decides when review shows again.
+    const extended = { ...block, blockStartDate: subtractDays(block.blockStartDate, -7), deload: { startedDate: localDateStr(), reason: 'scheduled' } };
+    const { error } = await supabase.from('profiles').update({ active_training_block: extended }).eq('id', state.user.id);
+    if (error) { toast('Could not start a light week: ' + error.message); return; }
+    state.profile = { ...state.profile, active_training_block: extended };
+    toast('This week set to a light week.');
+    renderLiftsTab();
+  });
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Smart swap (SMART PROGRAM batch, Phase 6, phones 8-9). Reached from
+// the exercise detail screen and the live-workout overview row - the
+// Block Builder day editor already has its own substitute mechanism
+// (blockSwapPickerFor above), a separate, future-only program edit this
+// batch leaves as-is. rankSwaps()/suggestSwapStartWeight() are Phase 1's
+// pure engine functions; everything here is just the UI + the two
+// "apply" paths (just today / replace in my version).
+// ══════════════════════════════════════════════════════════════════
+const SWAP_REASONS = [
+  { key: 'equipment_taken', label: 'Equipment taken' },
+  { key: 'no_equipment', label: 'No equipment' },
+  { key: 'hurts', label: 'Hurts' },
+  { key: 'prefer_another', label: 'Prefer another' },
+];
+
+function openSmartSwap(exerciseName) {
+  showSmartSwap = true;
+  smartSwapStep = 1;
+  smartSwapExerciseName = exerciseName;
+  smartSwapReason = null;
+  smartSwapPickedName = null;
+  smartSwapScope = null;
+  renderLiftsTab();
+}
+function closeSmartSwap() {
+  showSmartSwap = false;
+  smartSwapExerciseName = null;
+  renderLiftsTab();
+}
+
+function renderSmartSwapStep1(panel) {
+  const def = exerciseDefFor(smartSwapExerciseName);
+  if (!def) { closeSmartSwap(); return; }
+  const block = state.profile?.active_training_block;
+  const inWorkoutNames = new Set((liveWorkoutSession?.exercises || []).filter((e) => !e.done).map((e) => e.name));
+  const triedNames = new Set(state.lifts.map((l) => l.exercise));
+  // "No equipment" filters by the user's equipment setting - the same
+  // active_training_block.equipment list the Block Builder itself uses;
+  // an empty list there means "any equipment" (no restriction), so there
+  // is nothing meaningful to filter by in that case.
+  const userEquipment = smartSwapReason === 'no_equipment' && block?.equipment?.length ? block.equipment : null;
+  const candidates = rankSwaps(def, state.exercises, { inWorkoutNames, triedNames, userEquipment }).slice(0, 6);
+
+  panel.innerHTML = `
+    <button class="btn-link" id="swapBackBtn" style="text-transform:none;text-decoration:underline;">&#8249; Back</button>
+    <div class="mono small" style="text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim);margin:0.3rem 0 0.1rem;">Swap exercise</div>
+    <div class="pagetitle" style="font-size:1.69rem;margin:0 0 0.1rem;">${esc(def.name)}</div>
+    <p class="muted small" style="margin:0 0 0.6rem;">${esc(MUSCLE_MAP_KEY_LABELS[def.muscle_map_key] || def.muscle_group || '')}${def.equipment ? ` &middot; ${esc(def.equipment.toLowerCase())}` : ''}</p>
+    <div class="card">
+      <div class="mono small" style="text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim);margin-bottom:0.4rem;">Why swap?</div>
+      <div class="chip-row">${SWAP_REASONS.map((r) => `<button class="chip ${smartSwapReason === r.key ? 'chip-active' : ''}" data-swap-reason="${r.key}">${esc(r.label)}</button>`).join('')}</div>
+      ${smartSwapReason === 'hurts' ? `<p class="muted small" style="margin-top:0.5rem;">Pick something that feels fine. If pain is sharp or does not go away, stop and check with a professional.</p>` : ''}
+    </div>
+    <div class="card">
+      <div class="mono small" style="text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim);margin-bottom:0.4rem;">Closest matches</div>
+      ${candidates.length ? candidates.map((c) => `
+        <div class="row" style="justify-content:space-between;align-items:center;padding:0.5rem 0;border-top:1px solid var(--border);">
+          <div><strong>${esc(c.name)}</strong><div class="muted small">${c.movement_type === def.movement_type ? 'Same movement' : 'Similar'} &middot; ${esc((c.equipment || '').toLowerCase())}</div></div>
+          <button class="btn btn-sm" data-swap-pick="${esc(c.name)}">Pick</button>
+        </div>`).join('') : `<p class="muted small" style="margin:0;">No close matches${userEquipment ? ' with your available equipment' : ''}.</p>`}
+    </div>
+  `;
+  $('#swapBackBtn').addEventListener('click', closeSmartSwap);
+  $$('[data-swap-reason]', panel).forEach((btn) => btn.addEventListener('click', () => {
+    smartSwapReason = smartSwapReason === btn.dataset.swapReason ? null : btn.dataset.swapReason;
+    renderLiftsTab();
+  }));
+  $$('[data-swap-pick]', panel).forEach((btn) => btn.addEventListener('click', () => {
+    smartSwapPickedName = btn.dataset.swapPick;
+    smartSwapStep = 2;
+    smartSwapScope = null;
+    renderLiftsTab();
+  }));
+}
+
+function renderSmartSwapStep2(panel) {
+  const newDef = exerciseDefFor(smartSwapPickedName);
+  if (!newDef) { smartSwapStep = 1; renderLiftsTab(); return; }
+  const ownHistoryOnNew = state.lifts.filter((l) => l.exercise === smartSwapPickedName).sort((a, b) => a.date.localeCompare(b.date));
+  const ownHistoryOnOld = state.lifts.filter((l) => l.exercise === smartSwapExerciseName).sort((a, b) => a.date.localeCompare(b.date));
+  const suggestion = suggestSwapStartWeight(ownHistoryOnNew, ownHistoryOnOld);
+  const lastOnNew = ownHistoryOnNew[ownHistoryOnNew.length - 1];
+  const block = state.profile?.active_training_block;
+  const isInBlock = !!block?.blockDays?.some((d) => d.exercises.some((e) => e.name === smartSwapExerciseName));
+
+  panel.innerHTML = `
+    <button class="btn-link" id="swapBackBtn" style="text-transform:none;text-decoration:underline;">&#8249; Back</button>
+    <div class="mono small" style="text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim);margin:0.3rem 0 0.1rem;">Swap exercise</div>
+    <div class="pagetitle" style="font-size:1.69rem;margin:0 0 0.4rem;">${esc(newDef.name)}</div>
+    <div class="card">
+      ${lastOnNew ? `<p style="margin:0 0 0.3rem;">Your history here: ${toDisplayWeight(lastOnNew.weight).value} &times; ${lastOnNew.reps_per_set?.length ? lastOnNew.reps_per_set[lastOnNew.reps_per_set.length - 1] : lastOnNew.reps}</p>` : ''}
+      <p style="margin:0;"><strong>Suggested start:</strong> ${suggestion.weight != null ? `${toDisplayWeight(suggestion.weight).value} &times; ${Math.min(...suggestion.reps)}&ndash;${Math.max(...suggestion.reps)}` : 'start light'}</p>
+      <p class="muted small" style="margin:0.4rem 0 0;">Based on your own sets. If you have no history on it, we suggest starting light instead of guessing.</p>
+    </div>
+    <div class="card">
+      <label class="row" style="justify-content:flex-start;align-items:flex-start;gap:0.5rem;padding:0.4rem 0;cursor:pointer;">
+        <input type="radio" name="swapScope" data-swap-scope="just_today" ${smartSwapScope === 'just_today' ? 'checked' : ''} style="margin-top:0.2rem;">
+        <span><strong>Just today</strong><br><span class="muted small">Your plan stays as it is.</span></span>
+      </label>
+      ${isInBlock ? `
+      <label class="row" style="justify-content:flex-start;align-items:flex-start;gap:0.5rem;padding:0.4rem 0;border-top:1px solid var(--border);cursor:pointer;">
+        <input type="radio" name="swapScope" data-swap-scope="replace_version" ${smartSwapScope === 'replace_version' ? 'checked' : ''} style="margin-top:0.2rem;">
+        <span><strong>Replace in my version</strong><br><span class="muted small">Makes your own copy if needed. Undo available.</span></span>
+      </label>` : ''}
+    </div>
+    <button class="btn btn-primary" id="swapApplyBtn" style="width:100%;" ${smartSwapScope ? '' : 'disabled'}>Swap</button>
+  `;
+  $('#swapBackBtn').addEventListener('click', () => { smartSwapStep = 1; renderLiftsTab(); });
+  $$('[data-swap-scope]', panel).forEach((input) => input.addEventListener('change', () => { smartSwapScope = input.dataset.swapScope; renderLiftsTab(); }));
+  const applyBtn = $('#swapApplyBtn', panel);
+  if (applyBtn) applyBtn.addEventListener('click', applySmartSwap);
+}
+
+// "Just today" only touches the live session (today's workout); "Replace
+// in my version" only touches active_training_block.blockDays. Neither
+// ever rewrites a past lifts row - progression history stays attached to
+// the exercise name itself, not whatever slot it filled (principle 2 and
+// this phase's own "past sessions untouched").
+async function applySmartSwap() {
+  const oldName = smartSwapExerciseName;
+  const newName = smartSwapPickedName;
+  const newDef = exerciseDefFor(newName);
+  if (!newName || !smartSwapScope) return;
+
+  if (smartSwapScope === 'just_today') {
+    const session = wlsEnsureSession();
+    const idx = session.exercises.findIndex((e) => e.name === oldName && !e.done);
+    if (idx !== -1) {
+      const entry = session.exercises[idx];
+      if (!entry.setsLogged.length) session.exercises.splice(idx, 1);
+      else entry.done = true; // whatever was already logged today stands as its own finished entry
+      wlsSave(session);
+    }
+    const newIdx = wlsAddExercise(newName, { trackingType: newDef?.tracking || 'weight_reps' });
+    liveWorkoutScreen = newIdx;
+    resetExerciseDetailInput(liveWorkoutSession.exercises[newIdx]);
+    closeSmartSwap();
+    toast(`Swapped to ${newName} for today.`);
+    renderLiftsTab();
+  } else {
+    const active = state.profile?.active_training_block;
+    if (!active) { closeSmartSwap(); return; }
+    const previous = active;
+    const nextBlockDays = active.blockDays.map((day) => ({
+      ...day,
+      exercises: day.exercises.map((e) => (e.name === oldName ? { ...e, name: newName, muscle: newDef?.muscle_map_key || e.muscle } : e)),
+    }));
+    const next = { ...active, blockDays: nextBlockDays };
+    const { error } = await supabase.from('profiles').update({ active_training_block: next }).eq('id', state.user.id);
+    if (error) { toast('Could not replace exercise: ' + error.message); return; }
+    state.profile = { ...state.profile, active_training_block: next };
+    closeSmartSwap();
+    showUndoToast(`Replaced ${oldName} with ${newName} in your version.`, async () => {
+      const { error: undoError } = await supabase.from('profiles').update({ active_training_block: previous }).eq('id', state.user.id);
+      if (undoError) { toast('Could not undo: ' + undoError.message); return; }
+      state.profile = { ...state.profile, active_training_block: previous };
+      renderAll();
+    });
+    renderAll();
+  }
 }
 
 function blockBuilderStep1Html() {
@@ -17140,6 +18635,11 @@ function progressInsightsHtml() {
 function renderProgressTab() {
   const panel = $('#panel-progress');
   if (!panel) return;
+  if (progressOverviewTab === 'weekly_volume') {
+    panel.innerHTML = weeklyVolumeSectionHtml();
+    wireWeeklyVolumeSectionEvents(panel);
+    return;
+  }
   panel.innerHTML = `
     <div class="pagehead"><div class="pagetitle">Progress</div></div>
     <div class="seg-control">
@@ -17155,6 +18655,7 @@ function renderProgressTab() {
       ${progressStatHalfCardsHtml()}
       ${muscleMapRowHtml()}
       ${plansBlocksRowHtml()}
+      ${weeklyVolumeRowHtml()}
       ${progressToolsSectionHtml()}
       ${progressHistoryLinksHtml()}
     ` : progressInsightsHtml()}
@@ -17162,6 +18663,8 @@ function renderProgressTab() {
 
   $$('[data-progress-window]', panel).forEach((el) => el.addEventListener('click', () => { progressWindow = el.dataset.progressWindow; renderProgressTab(); }));
   $$('[data-progress-view]', panel).forEach((el) => el.addEventListener('click', () => { progressOverviewTab = el.dataset.progressView; renderProgressTab(); }));
+  const weeklyVolumeRow = $('#progressWeeklyVolumeRow', panel);
+  if (weeklyVolumeRow) weeklyVolumeRow.addEventListener('click', () => { progressOverviewTab = 'weekly_volume'; weeklyVolumeExpandedMuscle = null; renderProgressTab(); });
 
   const topInsight = $('#topInsightCard', panel);
   if (topInsight) topInsight.addEventListener('click', () => { progressOverviewTab = 'insights'; renderProgressTab(); });
