@@ -85,10 +85,19 @@ function tolerance(len) {
   return Math.max(1, Math.floor(len * 0.34));
 }
 
-function isCloseEnough(candidate, name) {
+// `exact` is true only when the candidate has the same word count as the
+// name itself. Phonetic-skeleton matching (for honest sound-alikes, e.g.
+// "Travis" for "Jarvis") is only trustworthy at that exact width — once the
+// window is widened/narrowed to chase a word-count mismatch (see wake()),
+// comparing *skeletons* of differently-segmented text collides far too
+// easily (e.g. "time is" and "Atlas" skeleton-match), so a non-exact width
+// only accepts a close literal spelling, which is what a split/merged word
+// actually produces.
+function isCloseEnough(candidate, name, exact = true) {
   const rawName = normalize(name).replace(/\s+/g, '');
   const rawCandidate = normalize(candidate).replace(/\s+/g, '');
   if (dist(rawCandidate, rawName) <= tolerance(rawName.length)) return true;
+  if (!exact) return false;
 
   const skelName = snd(name);
   const skelCandidate = snd(candidate);
@@ -101,16 +110,30 @@ function isCloseEnough(candidate, name) {
 // "ignoring unrelated speech"), otherwise { matched: true, command } where
 // `command` is everything *after* the matched window (trimmed; empty string
 // if the name was said on its own).
+//
+// Window width isn't locked to the name's own word count: the speech
+// engine's language model strongly favors real dictionary words/phrases, so
+// an uncommon one-word name (e.g. "Atlas") routinely comes back split into
+// two recognized words ("at last", "add less") — and a multi-word name can
+// just as easily get merged into one. isCloseEnough already strips spaces
+// before comparing, so a split/merged candidate naturally collapses to the
+// same letters; only the *window width* needs to flex to find it. At each
+// position we still try the name's exact width first, so an exact-length
+// match at an earlier position always wins over a wider/narrower one later.
 export function wake(transcript, assistantName) {
   const nameWords = normalize(assistantName).split(' ').filter(Boolean);
   const words = normalize(transcript).split(' ').filter(Boolean);
   const w = nameWords.length;
-  if (!w || !words.length || words.length < w) return { matched: false };
+  if (!w || !words.length) return { matched: false };
 
-  for (let i = 0; i <= words.length - w; i++) {
-    const candidate = words.slice(i, i + w).join(' ');
-    if (isCloseEnough(candidate, assistantName)) {
-      return { matched: true, command: words.slice(i + w).join(' ').trim() };
+  const widths = [w, w + 1, ...(w > 1 ? [w - 1] : [])];
+  for (let i = 0; i < words.length; i++) {
+    for (const width of widths) {
+      if (width < 1 || i + width > words.length) continue;
+      const candidate = words.slice(i, i + width).join(' ');
+      if (isCloseEnough(candidate, assistantName, width === w)) {
+        return { matched: true, command: words.slice(i + width).join(' ').trim() };
+      }
     }
   }
   return { matched: false };

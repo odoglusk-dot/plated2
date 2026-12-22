@@ -61,3 +61,22 @@ test('wake: two-letter name only matches near-exactly', () => {
   const r = wake('the cat sat on the mat', 'Al');
   assert.equal(r.matched, false);
 });
+
+test('wake: an uncommon one-word name split into two recognized words still matches', () => {
+  // Speech recognition's language model favors real dictionary words, so an
+  // uncommon proper noun like "Atlas" often comes back as two short common
+  // words instead of one — here, "at last".
+  const r = wake('at last log my breakfast', 'Atlas');
+  assert.equal(r.matched, true);
+  assert.equal(r.command, 'log my breakfast');
+});
+
+test('wake: a word-split match still requires a close literal spelling, not just a sound-alike', () => {
+  // "time is" phonetically skeleton-matches "Atlas" closely enough to pass
+  // at the name's own width, but letting that same loose tolerance apply to
+  // a *different* word split (width 2, chasing the one-word name "Atlas")
+  // would make ordinary speech trigger constantly. The literal spelling
+  // ("timeis" vs "atlas") isn't close, so this must not match.
+  const r = wake('what time is the game on tonight', 'Atlas');
+  assert.equal(r.matched, false);
+});
