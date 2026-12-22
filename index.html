@@ -5339,7 +5339,36 @@ function startOrContinueWorkoutFromCard() {
   showExerciseGlossary = false;
   showPlansHub = false;
   liftsSelectedExercise = null;
-  liveWorkoutScreen = (liveWorkoutSession && liveWorkoutSession.date === localDateStr() && liveWorkoutSession.exercises?.length) ? 'overview' : 'start';
+  const hasSession = liveWorkoutSession && liveWorkoutSession.date === localDateStr() && liveWorkoutSession.exercises?.length;
+  if (hasSession) {
+    liveWorkoutScreen = 'overview';
+  } else {
+    // Today's Lift card's "Start" used to always land on the empty quick-
+    // workout picker ("Add your first exercise") even when there's a real
+    // scheduled day — the planned exercises were only ever used for this
+    // card's own preview text (dayMuscleChips/sub in todaysLiftSummaryHtml),
+    // never to seed a session. Seed one from the actual planned day here so
+    // "Start" opens today's real workout; the empty picker is now reserved
+    // for days with nothing planned (restToday / no active block).
+    const activeBlock = state.profile?.active_training_block;
+    const overrides = pruneScheduleOverrides(state.profile?.schedule_overrides_this_week);
+    const todaysDayIndex = activeBlock ? effectiveBlockDayIndex(activeBlock, localDateStr(), overrides) : null;
+    const dayExercises = activeBlock && todaysDayIndex != null ? resolvedDayExercises(activeBlock, todaysDayIndex, localDateStr(), overrides) : null;
+    if (dayExercises?.length) {
+      dayExercises.forEach((ex) => {
+        const def = exerciseDefFor(ex.name);
+        wlsAddExercise(ex.name, {
+          trackingType: def?.tracking || 'weight_reps',
+          repRangeString: ex.reps != null ? String(ex.reps) : null,
+          prescribedSets: ex.sets ?? null,
+        });
+      });
+      liveWorkoutSession.currentExerciseIndex = 0;
+      liveWorkoutScreen = 'overview';
+    } else {
+      liveWorkoutScreen = 'start';
+    }
+  }
   startLiveWorkoutTicker();
   renderLiftsTab();
   setActiveTab('lifts');
