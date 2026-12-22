@@ -1051,12 +1051,12 @@
   /* Neural-sphere orb — a rotating globe of brass points that also acts as
      the protein meter (fills from the bottom) and the listen/stop control.
      Always dark regardless of light/dark app theme, per the orb spec. */
-  .orb-card { background: #17181B; border-radius: 26px; padding: 1.1rem 0 0.6rem; display: flex; justify-content: center; }
-  .orb { position: relative; width: min(330px, 84vw); aspect-ratio: 1; margin: 0 auto; cursor: pointer; }
+  .orb-card { background: #17181B; border-radius: 20px; padding: 0.75rem 0 0.4rem; display: flex; justify-content: center; }
+  .orb { position: relative; width: min(190px, 54vw); aspect-ratio: 1; margin: 0 auto; cursor: pointer; }
   .orb:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 50%; }
   .orb canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .orb-text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; color: #C9C5B9; font: 14px/1.3 Inter, sans-serif; text-align: center; }
-  .orb-text strong { font: 650 58px/1 Fraunces, Georgia, serif; color: #F0EEE8; text-shadow: 0 0 14px #17181B; }
+  .orb-text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; color: #C9C5B9; font: 11px/1.3 Inter, sans-serif; text-align: center; }
+  .orb-text strong { font: 650 38px/1 Fraunces, Georgia, serif; color: #F0EEE8; text-shadow: 0 0 14px #17181B; }
   .voice-transcript { min-height: 1.1rem; font-style: italic; color: var(--text-dim); font-size: 0.85rem; }
   .voice-confirmation { font-size: 0.9rem; }
   .voice-privacy-line { font-size: 0.72rem; color: var(--text-faint); }
@@ -6380,9 +6380,10 @@ function voiceCardBodyHtml() {
     </div>
     ${voiceConfirmation ? `<div class="voice-confirmation">${esc(voiceConfirmation)}${voiceLastCommitted ? ` <button class="btn-link" id="voiceUndoBtn">Undo that</button>` : ''}</div>` : ''}
     ${voiceError ? `<div class="muted small" style="color:var(--danger);">${esc(voiceError)}</div>` : ''}
-    <div class="row" style="gap:0.5rem;">
+    <div class="row" style="gap:0.4rem;">
       <input class="input" id="voiceTextInput" placeholder="Or type it here" style="flex:1;">
       <button class="btn btn-sm" id="voiceTextSubmitBtn">Send</button>
+      <button class="btn btn-sm" id="voicePhotoBtn" title="Take a photo" aria-label="Take a photo to log" style="flex:none;min-width:0;width:2.6rem;padding-left:0;padding-right:0;">📷</button>
     </div>
     ${!isSpeechSupported() ? `<p class="muted small">Voice input isn't supported in this browser — the text box above works the same way.</p>` : ''}
     <p class="voice-privacy-line">While listening, your device's speech service processes your audio — only the words after ${name ? `"${name}"` : 'the assistant\'s name'} are sent to Krafft.</p>
@@ -6483,6 +6484,17 @@ function wireVoiceCard(panel) {
   };
   if (textSubmitBtn) textSubmitBtn.addEventListener('click', submitTextBox);
   if (textInput) textInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitTextBox(); });
+
+  const photoBtn = $('#voicePhotoBtn', panel);
+  // Same destination as the universal + button's camera tile — opens the
+  // existing Snap-a-Photo flow (capture, note, AI estimate, confirm) rather
+  // than reimplementing it here.
+  if (photoBtn) photoBtn.addEventListener('click', () => {
+    logSubTab = 'photo';
+    renderLogTab();
+    setLastUsedLogTile('food');
+    setActiveTab('log');
+  });
 
   const undoBtn = $('#voiceUndoBtn', panel);
   if (undoBtn) undoBtn.addEventListener('click', undoLastVoiceCommand);
@@ -6651,6 +6663,7 @@ function renderDashboard() {
   panel.innerHTML = `
     <div class="mono small" style="text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim);margin-bottom:0.1rem;">${esc(todayHeaderDate)}</div>
     <div class="pagetitle" style="margin:0 0 0.6rem;">Today</div>
+    ${voiceCardHtml()}
     ${achievementUnlockBannerHtml()}
     ${missedSessionBannerHtml()}
     ${welcomeBackBannerHtml()}
@@ -6669,7 +6682,6 @@ function renderDashboard() {
       </div>
     </div>` : ''}
     ${tipsHtml(activeTips)}
-    ${voiceCardHtml()}
     ${editingHere ? backgroundControlsHtml() : ''}
     ${moduleGridHtml('nutrition_home', (key) => homeWidgetHtml(key, widgetCtx))}
     ${payoffCoachmarkHtml(widgetCtx)}
