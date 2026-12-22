@@ -1542,6 +1542,36 @@ const IOS_EXTERNAL_PURCHASE_ENABLED = true;
 const IS_IOS_APP = Capacitor.getPlatform() === 'ios';
 function canShowIosUpgrade() { return !IS_IOS_APP || IOS_EXTERNAL_PURCHASE_ENABLED; }
 
+// auth-callback.html's own redirect only ever works from a real https
+// page — on native, window.location.origin is capacitor://localhost,
+// which isn't a URL Supabase can put in an email or that Mail can open,
+// so email-based auth (password reset, signup confirmation) always
+// routes through the real website's auth-callback.html, native or not.
+// That page is what sends the user back into the app (see its own
+// comment, and the appUrlOpen listener below).
+const WEB_ORIGIN = 'https://myplatednutrition.com';
+function authCallbackUrl() {
+  return IS_IOS_APP
+    ? `${WEB_ORIGIN}/auth-callback.html`
+    : window.location.origin + window.location.pathname.replace(/[^/]*$/, '') + 'auth-callback.html';
+}
+
+// auth-callback.html hands off to krafft://auth-callback#<same hash> once
+// it's confirmed the native app is installed (see its own comment). A
+// custom-scheme open reactivates this already-running app rather than
+// loading a fresh page, so supabase-js's own one-time, load-time URL-hash
+// session detection (which is what already correctly handles this same
+// hash on the web, including firing PASSWORD_RECOVERY for a reset link)
+// never runs for it on its own — put the hash on this page's own URL and
+// reload to let that exact, already-correct detection run again.
+CapacitorApp.addListener('appUrlOpen', ({ url }) => {
+  const marker = 'auth-callback';
+  const i = url.indexOf(marker);
+  if (i === -1) return;
+  window.location.hash = url.slice(i + marker.length);
+  window.location.reload();
+});
+
 // Opens a Stripe-hosted URL (checkout or the billing portal) — the system
 // browser on iOS, since Apple's rule is "never an embedded purchase flow
 // in the app," same tab everywhere else (web, or iOS with the flag off
@@ -2296,14 +2326,11 @@ $('#forgotForm').addEventListener('submit', async (e) => {
   const btn = $('#forgotSubmitBtn');
   btn.disabled = true;
   try {
-    // Redirect back to this exact deployment (no query/hash) so Supabase's
-    // recovery link lands on the same app, whether that's served at "/" or
-    // at "/plated/".
     // Routed through auth-callback.html (not straight back to the app) so
     // the link works the same whether it's opened on the website or tapped
-    // from the Mail app on iOS with Krafft installed — see
-    // auth-callback.html's own comment for how it hands off to the app.
-    const redirectTo = window.location.origin + window.location.pathname.replace(/[^/]*$/, '') + 'auth-callback.html';
+    // from the Mail app on iOS with Krafft installed — see authCallbackUrl()
+    // and auth-callback.html's own comment for how it hands off to the app.
+    const redirectTo = authCallbackUrl();
     const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
     if (error) throw error;
     // Supabase doesn't reveal whether the email exists (by design, to avoid
@@ -2388,7 +2415,7 @@ $('#authForm').addEventListener('submit', async (e) => {
         email, password, options: {
           // Same auth-callback.html hand-off as the password-reset flow
           // above, so the confirmation link also works from the iOS app.
-          emailRedirectTo: window.location.origin + window.location.pathname.replace(/[^/]*$/, '') + 'auth-callback.html',
+          emailRedirectTo: authCallbackUrl(),
           data: {
             display_name: displayName,
             age_over_18: ageOver18Answer,
