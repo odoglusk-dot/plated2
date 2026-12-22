@@ -1044,7 +1044,8 @@
   /* ── Voice logger ─────────────────────────────────────────────── */
   .voice-card { display: flex; flex-direction: column; gap: 0.6rem; }
   .voice-card-top { display: flex; align-items: center; gap: 0.85rem; }
-  .voice-orb-wrap { position: relative; width: 64px; height: 64px; flex: none; }
+  .voice-orb-wrap { position: relative; width: 64px; height: 64px; flex: none; cursor: pointer; }
+  .voice-orb-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 50%; }
   .voice-orb-wrap .ring-track { stroke: var(--divider); stroke-width: 7; fill: none; }
   .voice-orb-wrap .ring-progress { stroke-width: 7; fill: none; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 52px 52px; transition: stroke-dashoffset 0.4s ease; }
   .voice-orb-dot { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); top: 50%; left: 50%; margin: -3.5px 0 0 -3.5px; }
@@ -6239,24 +6240,27 @@ function renderVoiceCard() {
 function voiceCardBodyHtml() {
   const name = voiceAssistantName();
   const placeholderExample = name ? `"${name}, I had three eggs and toast."` : '"Atlas, I had three eggs and toast."';
+  // No separate Start/Stop button — the orb itself is the control (tap to
+  // toggle listening), so it needs a real accessible name/role, not just
+  // aria-hidden decoration.
+  const orbLabel = !isSpeechSupported() ? "Voice input isn't supported in this browser" : voiceListening ? 'Stop listening' : 'Start listening';
   return `<div id="voiceCardBody">
     <div class="voice-card-top">
-      <div class="voice-orb-wrap" data-phase="${voicePhase}">
-        <svg viewBox="0 0 104 104" style="width:100%;height:100%;">
+      <div class="voice-orb-wrap" data-phase="${voicePhase}" id="voiceOrbBtn" role="button" tabindex="0" aria-label="${esc(orbLabel)}">
+        <svg viewBox="0 0 104 104" style="width:100%;height:100%;" aria-hidden="true">
           ${ringSvg(voiceProteinPct(), 'var(--macro-protein)')}
         </svg>
         <div class="voice-orb-dot"></div><div class="voice-orb-dot"></div><div class="voice-orb-dot"></div>
         <div class="voice-orb-dot"></div><div class="voice-orb-dot"></div>
       </div>
       <div style="flex:1;min-width:0;">
-        ${voiceListening ? `<span class="voice-listening-indicator">Listening</span>` : `<span class="muted small">Tap start, then say ${placeholderExample}</span>`}
+        ${voiceListening ? `<span class="voice-listening-indicator">Listening</span>` : `<span class="muted small">Tap the icon, then say ${placeholderExample}</span>`}
         <div class="voice-transcript">${esc(voiceTranscript)}</div>
       </div>
     </div>
     ${voiceConfirmation ? `<div class="voice-confirmation">${esc(voiceConfirmation)}${voiceLastCommitted ? ` <button class="btn-link" id="voiceUndoBtn">Undo that</button>` : ''}</div>` : ''}
     ${voiceError ? `<div class="muted small" style="color:var(--danger);">${esc(voiceError)}</div>` : ''}
     <div class="row" style="gap:0.5rem;">
-      ${isSpeechSupported() ? `<button class="btn btn-sm ${voiceListening ? '' : 'btn-primary'}" id="voiceToggleBtn">${voiceListening ? 'Stop listening' : 'Start listening'}</button>` : ''}
       <input class="input" id="voiceTextInput" placeholder="Or type it here" style="flex:1;">
       <button class="btn btn-sm" id="voiceTextSubmitBtn">Send</button>
     </div>
@@ -6285,17 +6289,14 @@ function voiceCardHtml() {
     </div>`;
   }
   return `<div class="card voice-card">
-    <div class="row" style="justify-content:space-between;align-items:center;">
-      <h3 style="margin:0;">${esc(voiceAssistantName() || 'Voice logger')}</h3>
-      <button class="btn-link" id="voiceRenameBtn">Rename</button>
-    </div>
+    <h3 style="margin:0;cursor:pointer;" id="voiceNameHeading" title="Tap to rename">${esc(voiceAssistantName() || 'Voice logger')}</h3>
     ${voiceCardBodyHtml()}
   </div>`;
 }
 
 function wireVoiceCard(panel) {
-  const renameBtn = $('#voiceRenameBtn', panel);
-  if (renameBtn) renameBtn.addEventListener('click', () => {
+  const nameHeading = $('#voiceNameHeading', panel);
+  if (nameHeading) nameHeading.addEventListener('click', () => {
     voiceNamingDraft = voiceAssistantName() || 'Atlas';
     voiceNamingPromptOpen = true;
     renderDashboard();
@@ -6312,8 +6313,8 @@ function wireVoiceCard(panel) {
     renderDashboard();
   });
 
-  const toggleBtn = $('#voiceToggleBtn', panel);
-  if (toggleBtn) toggleBtn.addEventListener('click', () => {
+  const orbBtn = $('#voiceOrbBtn', panel);
+  const toggleListening = () => {
     if (!voiceAssistantName()) { voiceNamingDraft = 'Atlas'; voiceNamingPromptOpen = true; renderDashboard(); return; }
     if (voiceListening) {
       voiceListening = false;
@@ -6326,7 +6327,13 @@ function wireVoiceCard(panel) {
       voiceSpeech.start();
     }
     renderVoiceCard();
-  });
+  };
+  if (orbBtn) {
+    orbBtn.addEventListener('click', toggleListening);
+    orbBtn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleListening(); }
+    });
+  }
 
   const textInput = $('#voiceTextInput', panel);
   const textSubmitBtn = $('#voiceTextSubmitBtn', panel);
