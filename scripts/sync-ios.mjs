@@ -13,14 +13,23 @@ const www = join(root, 'www');
 
 // Every page the app itself navigates to or links out to — NOT admin.html
 // (a separate internal tool, never opened from inside the consumer app).
+// wake-word.js/speech-interface.js are ES modules index.html imports
+// directly (the voice logger) — missing either one fails that import,
+// which fails the whole inline <script type="module">, which never
+// resolves bootstrapApp() and leaves the app stuck on the loading screen.
 const FILES = [
   'index.html', 'manifest.json',
   'privacy.html', 'terms.html', 'support.html', 'auth-callback.html',
+  'wake-word.js', 'speech-interface.js',
 ];
 // vendor/ holds the self-hosted JS bundles and font files (pre-launch fix —
 // see vendor/README.md) that used to be loaded live from esm.sh/jsdelivr/
 // Google Fonts at runtime.
 const DIRS = ['icons', 'vendor'];
+// index.html is the shell; these are the ES modules it imports directly at
+// module scope. Either kind missing is fatal: a missing import fails the
+// whole inline <script type="module">, same as a missing shell.
+const REQUIRED = new Set(['index.html', 'wake-word.js', 'speech-interface.js']);
 
 mkdirSync(www, { recursive: true });
 
@@ -28,7 +37,7 @@ let missingRequired = false;
 for (const file of FILES) {
   const src = join(root, file);
   if (!existsSync(src)) {
-    const required = file === 'index.html';
+    const required = REQUIRED.has(file);
     console[required ? 'error' : 'warn'](`sync:ios — ${required ? 'MISSING REQUIRED FILE' : 'skipping missing file'}: ${file}`);
     if (required) missingRequired = true;
     continue;
@@ -44,10 +53,11 @@ for (const dir of DIRS) {
   console.log(`copied ${dir}/`);
 }
 
-// Fail loudly rather than silently syncing a stale/empty www/ into the iOS
-// build — a missing index.html here means the app would ship with nothing.
+// Fail loudly rather than silently syncing a stale/incomplete www/ into the
+// iOS build — a missing required file here means the app would ship broken
+// or empty.
 if (missingRequired || !existsSync(join(www, 'index.html'))) {
-  console.error('sync:ios — www/index.html is missing after copy. Aborting before `cap sync`.');
+  console.error('sync:ios — a required file is missing after copy. Aborting before `cap sync`.');
   process.exit(1);
 }
 
