@@ -646,6 +646,8 @@
     text-transform: uppercase; color: var(--text-faint); margin: 1.5rem 0 0.5rem; }
   .settings-section-label:first-child { margin-top: 0; }
   .hero { text-align: center; padding: 0.5rem 0 2.5rem; border-radius: 10px; }
+  .hero.hero-mini { padding-bottom: 1.1rem; }
+  .hero .mini-scoreboard { margin-top: 0.7rem; }
   .hero .hero-num { font-family: var(--font-display); font-weight: 600; font-size: 2.7rem; color: var(--text); line-height: 1.05; margin-top: 0.35rem; }
   .hero .hero-num .hero-unit { font-size: 0.95rem; font-weight: 500; color: var(--text-dim); margin-left: 0.35rem; }
   .float-card { margin-top: -28px; position: relative; z-index: 1; box-shadow: 0 16px 34px rgba(23,24,27,0.08); }
@@ -675,6 +677,8 @@
   .hero.has-custom-bg .muted,
   .hero.has-custom-bg .hero-num { color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,0.4); }
   .hero.has-custom-bg .hero-unit { color: #F0ECE2; text-shadow: 0 1px 6px rgba(0,0,0,0.35); }
+  .hero.has-custom-bg .ring-value { color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,0.4); }
+  .hero.has-custom-bg .plate-label { color: #F0ECE2; text-shadow: 0 1px 6px rgba(0,0,0,0.35); }
 
   /* Edit-mode entry point: a gear icon on any customizable screen's
      pagehead/hero, consistent with "when customizing a screen, have it
@@ -5194,16 +5198,21 @@ function homeWidgetHtml(key, ctx) {
   const { totals, g, todayWaterOz, latestWeight, supplementsToday, mealsPrevDays } = ctx;
   switch (key) {
     case 'protein_hero': {
-      const pct = g.protein_g ? Math.min(100, Math.round((totals.protein_g / g.protein_g) * 100)) : 0;
+      // Used to be a single big protein number — now that the voice
+      // orb shows that same big protein number/goal, this spot shows all
+      // four macros at a glance instead of repeating just one of them.
       return `
-        <div class="hero" id="nutritionHero">
+        <div class="hero hero-mini" id="nutritionHero">
           <div class="hero-bg-layer"></div>
           <div class="hero-bg-fade"></div>
           <button class="customize-gear-btn" id="customizeGearBtn-nutrition_home" aria-label="Customize this screen">${gearIconSvg()}</button>
           <div class="eyebrow-sm">Today</div>
-          <div class="hero-num">${round(totals.protein_g)}<span class="hero-unit">g protein</span></div>
-          <div class="muted small">of ${round(g.protein_g)}g goal</div>
-          <div class="hero-bar"><i style="width:${pct}%"></i></div>
+          <div class="mini-scoreboard">
+            ${miniPlateHtml('CALORIES', totals.calories, g.calories, 'var(--macro-calories)')}
+            ${miniPlateHtml('PROTEIN', totals.protein_g, g.protein_g, 'var(--macro-protein)')}
+            ${miniPlateHtml('CARBS', totals.carbs_g, g.carbs_g, 'var(--macro-carbs)')}
+            ${miniPlateHtml('FAT', totals.fat_g, g.fat_g, 'var(--macro-fat)')}
+          </div>
           <button class="hero-tap-target" id="proteinHeroTapTarget" aria-label="View today's full macro breakdown"></button>
         </div>`;
     }
