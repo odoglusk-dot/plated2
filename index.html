@@ -1043,37 +1043,16 @@
 
   /* ── Voice logger ─────────────────────────────────────────────── */
   .voice-card { display: flex; flex-direction: column; gap: 0.6rem; }
-  .voice-card-top { display: flex; align-items: center; gap: 0.85rem; }
-  .voice-orb-wrap { position: relative; width: 64px; height: 64px; flex: none; cursor: pointer; }
-  .voice-orb-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 50%; }
-  .voice-orb-wrap .ring-track { stroke: var(--divider); stroke-width: 7; fill: none; }
-  .voice-orb-wrap .ring-progress { stroke-width: 7; fill: none; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 52px 52px; transition: stroke-dashoffset 0.4s ease; }
-  .voice-orb-dot { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); top: 50%; left: 50%; margin: -3.5px 0 0 -3.5px; }
-  .voice-orb-dot:nth-child(1) { transform: translate(0, -22px); }
-  .voice-orb-dot:nth-child(2) { transform: rotate(72deg) translate(0, -22px); }
-  .voice-orb-dot:nth-child(3) { transform: rotate(144deg) translate(0, -22px); }
-  .voice-orb-dot:nth-child(4) { transform: rotate(216deg) translate(0, -22px); }
-  .voice-orb-dot:nth-child(5) { transform: rotate(288deg) translate(0, -22px); }
-  .voice-orb-wrap[data-phase="idle"] .voice-orb-dot { opacity: 0.35; }
-  .voice-orb-wrap[data-phase="waiting"] .voice-orb-dot { animation: voice-pulse 1.8s ease-in-out infinite; }
-  .voice-orb-wrap[data-phase="hearing"] .voice-orb-dot { animation: voice-bounce 0.55s ease-in-out infinite; }
-  .voice-orb-wrap[data-phase="thinking"] .voice-orb-dot { animation: voice-spin 1.4s linear infinite; }
-  .voice-orb-wrap[data-phase="thinking"] .voice-orb-dot:nth-child(1) { animation-delay: 0s; }
-  .voice-orb-wrap[data-phase="thinking"] .voice-orb-dot:nth-child(2) { animation-delay: -0.28s; }
-  .voice-orb-wrap[data-phase="thinking"] .voice-orb-dot:nth-child(3) { animation-delay: -0.56s; }
-  .voice-orb-wrap[data-phase="thinking"] .voice-orb-dot:nth-child(4) { animation-delay: -0.84s; }
-  .voice-orb-wrap[data-phase="thinking"] .voice-orb-dot:nth-child(5) { animation-delay: -1.12s; }
-  .voice-orb-wrap[data-phase="talking"] .voice-orb-dot { animation: voice-talk 0.35s ease-in-out infinite alternate; }
-  @keyframes voice-pulse { 0%, 100% { opacity: 0.4; } 50% { opacity: 0.9; } }
-  @keyframes voice-bounce { 0%, 100% { opacity: 0.6; transform: translate(0, -22px) scale(1); } 50% { opacity: 1; transform: translate(0, -22px) scale(1.5); } }
-  @keyframes voice-spin { 0% { opacity: 0.3; } 15% { opacity: 1; } 30% { opacity: 0.3; } 100% { opacity: 0.3; } }
-  @keyframes voice-talk { from { opacity: 0.5; transform: translate(0, -22px) scale(0.9); } to { opacity: 1; transform: translate(0, -22px) scale(1.3); } }
-  @media (prefers-reduced-motion: reduce) {
-    .voice-orb-wrap .voice-orb-dot { animation: none !important; }
-    .voice-orb-wrap[data-phase="hearing"] .voice-orb-dot,
-    .voice-orb-wrap[data-phase="talking"] .voice-orb-dot { opacity: 1; }
-    .voice-orb-wrap[data-phase="thinking"] .voice-orb-dot { opacity: 0.6; }
-  }
+  .voice-status-row { display: flex; flex-direction: column; gap: 0.2rem; text-align: center; }
+  /* Neural-sphere orb — a rotating globe of brass points that also acts as
+     the protein meter (fills from the bottom) and the listen/stop control.
+     Always dark regardless of light/dark app theme, per the orb spec. */
+  .orb-card { background: #17181B; border-radius: 26px; padding: 1.1rem 0 0.6rem; display: flex; justify-content: center; }
+  .orb { position: relative; width: min(330px, 84vw); aspect-ratio: 1; margin: 0 auto; cursor: pointer; }
+  .orb:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 50%; }
+  .orb canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .orb-text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; color: #C9C5B9; font: 14px/1.3 Inter, sans-serif; text-align: center; }
+  .orb-text strong { font: 650 58px/1 Fraunces, Georgia, serif; color: #F0EEE8; text-shadow: 0 0 14px #17181B; }
   .voice-transcript { min-height: 1.1rem; font-style: italic; color: var(--text-dim); font-size: 0.85rem; }
   .voice-confirmation { font-size: 0.9rem; }
   .voice-privacy-line { font-size: 0.72rem; color: var(--text-faint); }
@@ -6210,6 +6189,148 @@ let voiceSilenceTimer = null;
 let voiceNamingPromptOpen = false;
 let voiceNamingDraft = 'Atlas';
 
+// Neural-sphere orb (dependency-free canvas, from the orb spec). The
+// canvas element and its orb instance are created at most once per page
+// load and reattached into whatever `.orb` container the current render
+// produced — index.html re-renders whole cards by replacing innerHTML, so
+// recreating the canvas on every render would restart the animation and
+// its observers; reattaching the same node keeps it continuous.
+let neuralOrb = null;
+let neuralOrbCanvas = null;
+const VOICE_ORB_MODE = { idle: 'idle', waiting: 'wait', hearing: 'hear', thinking: 'think', talking: 'talk' };
+
+/** Krafft neural sphere, brass. No dependencies.
+ *  const orb = createNeuralOrb(canvas, { background: [23, 24, 27] })
+ *  orb.setMode('idle' | 'wait' | 'hear' | 'think' | 'talk')
+ *  orb.setProgress(0.65)   // protein eaten / protein goal
+ *  orb.setLevel(0.4)       // optional real voice level 0..1, null = simulated
+ *  orb.destroy() */
+function createNeuralOrb(canvas, { background = [23, 24, 27] } = {}) {
+  const TAU = Math.PI * 2, COUNT = 230;
+  const HI = '255,240,205', BRASS = '217,170,92', UNLIT = '150,150,165', BG = background.join(',');
+  const MODES = {              // energy, spin speed, resting voice level
+    idle:  { energy: 0.12, speed: 0.45, level: 0.02 },
+    wait:  { energy: 0.25, speed: 0.70, level: 0.05 },
+    hear:  { energy: 0.80, speed: 1.14, level: null, gain: 1.00 },
+    think: { energy: 0.60, speed: 2.40, level: 0.12 },
+    talk:  { energy: 0.70, speed: 1.06, level: null, gain: 0.75 },
+  };
+  // evenly spread points, each joined to up to 4 near neighbours
+  const points = Array.from({ length: COUNT }, (_, i) => {
+    const y = 1 - 2 * (i + 0.5) / COUNT, r = Math.sqrt(1 - y * y), a = i * 2.39996;
+    return [Math.cos(a) * r, y, Math.sin(a) * r];
+  });
+  const edges = [];
+  points.forEach((p, i) => points
+    .map((q, j) => [j, Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])])
+    .filter(([j, d]) => j > i && d < 0.27).sort((a, b) => a[1] - b[1]).slice(0, 4)
+    .forEach(([j]) => edges.push([i, j])));
+
+  const ctx = canvas.getContext('2d');
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  let mode = 'idle', target = 0, progress = 0, live = null;
+  let energy = 0.12, level = 0, phase = 0, last = 0, raf = 0, visible = true, dead = false;
+
+  const dot = (x, y, r) => { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); };
+  function fade(radius, stops) {
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+    stops.forEach(([at, c]) => g.addColorStop(at, c));
+    ctx.fillStyle = g; dot(0, 0, radius);
+  }
+  function paint() {
+    const size = canvas.clientWidth; if (!size) return;
+    const px = Math.round(size * Math.min(2, devicePixelRatio || 1));
+    if (canvas.width !== px) canvas.width = canvas.height = px;
+    const R = px / 2 * 0.98, tilt = 0.4, spin = phase * 0.5;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, px, px); ctx.translate(px / 2, px / 2);
+    fade(R, [[0, `rgba(${BRASS},${0.12 + level * 0.22})`], [1, `rgba(${BRASS},0)`]]);
+
+    const P = points.map((p, i) => {
+      const k = R * (0.8 + level * 0.16 * Math.sin(i * 1.7 + phase * 6));   // voice ripple
+      const x = p[0] * Math.cos(spin) + p[2] * Math.sin(spin), z0 = p[2] * Math.cos(spin) - p[0] * Math.sin(spin);
+      const y = p[1] * Math.cos(tilt) - z0 * Math.sin(tilt), z = z0 * Math.cos(tilt) + p[1] * Math.sin(tilt);
+      return { x: x * k, y: y * k, z, lit: (1 - p[1]) / 2 <= progress };      // fills from the bottom
+    });
+    ctx.lineWidth = R / 210;
+    edges.forEach(([a, b], n) => {
+      const p = P[a], q = P[b], z = (p.z + q.z) / 2;
+      const signal = Math.max(0, Math.sin(phase * 3 - n * 0.37)) ** 14 * (0.3 + energy);
+      ctx.strokeStyle = p.lit && q.lit
+        ? `rgba(${signal > 0.3 ? HI : BRASS},${Math.min(1, 0.1 + (z + 1) * 0.2 + signal)})`
+        : `rgba(${UNLIT},${0.05 + (z + 1) * 0.06})`;
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
+    });
+    for (const p of P) {
+      const z = (p.z + 1) / 2;
+      ctx.fillStyle = p.lit ? `rgba(${z > 0.6 ? HI : BRASS},${0.25 + z * 0.75})` : `rgba(${UNLIT},${0.12 + z * 0.25})`;
+      dot(p.x, p.y, R * (0.005 + z * 0.012));
+    }
+    // clear space behind the number
+    fade(R * 0.55, [[0, `rgba(${BG},.86)`], [0.6, `rgba(${BG},.73)`], [1, `rgba(${BG},0)`]]);
+  }
+  function frame(now) {
+    raf = 0; if (dead || !visible || document.hidden) return;
+    const dt = Math.min(0.05, (now - last) / 1000 || 0), ease = r => 1 - Math.exp(-r * dt), M = MODES[mode]; last = now;
+    const fake = Math.min(1, Math.abs(Math.sin(now / 170) * Math.sin(now / 410) + 0.35 * Math.sin(now / 90)));
+    energy += (M.energy - energy) * ease(5);
+    level += ((M.level ?? (live ?? fake) * M.gain) - level) * ease(13);
+    progress += (target - progress) * ease(4);
+    phase += dt * M.speed;
+    paint(); raf = requestAnimationFrame(frame);
+  }
+  function wake() {
+    if (dead) return;
+    if (motion.matches) { cancelAnimationFrame(raf); raf = 0; progress = target; energy = MODES[mode].energy; level = 0; paint(); return; }
+    if (!raf && visible && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); }
+  }
+  const seen = new IntersectionObserver(([e]) => { visible = e.isIntersecting; wake(); });
+  const sized = new ResizeObserver(() => { paint(); wake(); });
+  seen.observe(canvas); sized.observe(canvas);
+  document.addEventListener('visibilitychange', wake); motion.addEventListener('change', wake);
+  return {
+    setMode(m) { if (MODES[m] && m !== mode) { mode = m; wake(); } },
+    setProgress(v) { target = Math.min(1, Math.max(0, Number(v) || 0)); wake(); },
+    setLevel(v) { live = v == null ? null : Math.min(1, Math.max(0, v)); },
+    destroy() { dead = true; cancelAnimationFrame(raf); seen.disconnect(); sized.disconnect(); document.removeEventListener('visibilitychange', wake); motion.removeEventListener('change', wake); },
+  };
+}
+
+// Reattaches the one persistent canvas into whatever `.orb` host the
+// current render produced, creating it (and its orb instance) on first
+// use only — never recreated afterward.
+function ensureNeuralOrb(host) {
+  if (!host) return null;
+  if (!neuralOrbCanvas) {
+    neuralOrbCanvas = document.createElement('canvas');
+    neuralOrbCanvas.setAttribute('aria-hidden', 'true');
+  }
+  if (neuralOrbCanvas.parentNode !== host) host.insertBefore(neuralOrbCanvas, host.firstChild);
+  if (!neuralOrb) neuralOrb = createNeuralOrb(neuralOrbCanvas, { background: [23, 24, 27] });
+  return neuralOrb;
+}
+
+function voiceOrbTextHtml() {
+  const g = state.goals || {};
+  const protein = Math.round((state.todayLogs || []).reduce((s, f) => s + (f.protein_g || 0), 0));
+  const goal = Math.round(g.protein_g || 0);
+  return `<strong>${protein}</strong><span>g protein</span><span>of ${goal}g goal</span>`;
+}
+
+// Keeps the orb's mode/fill/aria-label/number in sync with app state
+// without re-rendering (and so without recreating) the canvas itself.
+function syncNeuralOrb(panel) {
+  const btn = panel && $('#voiceOrbBtn', panel);
+  if (!btn) return;
+  const label = !isSpeechSupported() ? "Voice input isn't supported in this browser" : voiceListening ? 'Stop listening' : 'Start listening';
+  btn.setAttribute('aria-label', label);
+  const textEl = btn.querySelector('.orb-text');
+  if (textEl) textEl.innerHTML = voiceOrbTextHtml();
+  const orb = ensureNeuralOrb(btn);
+  if (!orb) return;
+  orb.setMode(VOICE_ORB_MODE[voicePhase] || 'idle');
+  orb.setProgress(voiceProteinPct());
+}
+
 function voiceAssistantName() {
   return state.profile?.voice_assistant_name || null;
 }
@@ -6236,27 +6357,16 @@ function renderVoiceCard() {
 
 // Everything that changes per interaction lives in its own inner element
 // (#voiceCardBody) so re-rendering the voice card never forces a full
-// renderDashboard() — this fires many times a minute while listening.
+// renderDashboard() — this fires many times a minute while listening. The
+// orb itself lives outside this element (see voiceCardHtml) so its canvas
+// is never torn down by these frequent swaps.
 function voiceCardBodyHtml() {
   const name = voiceAssistantName();
   const placeholderExample = name ? `"${name}, I had three eggs and toast."` : '"Atlas, I had three eggs and toast."';
-  // No separate Start/Stop button — the orb itself is the control (tap to
-  // toggle listening), so it needs a real accessible name/role, not just
-  // aria-hidden decoration.
-  const orbLabel = !isSpeechSupported() ? "Voice input isn't supported in this browser" : voiceListening ? 'Stop listening' : 'Start listening';
   return `<div id="voiceCardBody">
-    <div class="voice-card-top">
-      <div class="voice-orb-wrap" data-phase="${voicePhase}" id="voiceOrbBtn" role="button" tabindex="0" aria-label="${esc(orbLabel)}">
-        <svg viewBox="0 0 104 104" style="width:100%;height:100%;" aria-hidden="true">
-          ${ringSvg(voiceProteinPct(), 'var(--macro-protein)')}
-        </svg>
-        <div class="voice-orb-dot"></div><div class="voice-orb-dot"></div><div class="voice-orb-dot"></div>
-        <div class="voice-orb-dot"></div><div class="voice-orb-dot"></div>
-      </div>
-      <div style="flex:1;min-width:0;">
-        ${voiceListening ? `<span class="voice-listening-indicator">Listening</span>` : `<span class="muted small">Tap the icon, then say ${placeholderExample}</span>`}
-        <div class="voice-transcript">${esc(voiceTranscript)}</div>
-      </div>
+    <div class="voice-status-row">
+      ${voiceListening ? `<span class="voice-listening-indicator">Listening</span>` : `<span class="muted small">Tap the orb, then say ${placeholderExample}</span>`}
+      <div class="voice-transcript">${esc(voiceTranscript)}</div>
     </div>
     ${voiceConfirmation ? `<div class="voice-confirmation">${esc(voiceConfirmation)}${voiceLastCommitted ? ` <button class="btn-link" id="voiceUndoBtn">Undo that</button>` : ''}</div>` : ''}
     ${voiceError ? `<div class="muted small" style="color:var(--danger);">${esc(voiceError)}</div>` : ''}
@@ -6288,19 +6398,35 @@ function voiceCardHtml() {
       <button class="btn btn-primary" id="voiceNameSaveBtn">Save name</button>
     </div>`;
   }
+  // No separate Start/Stop button — the orb itself is the control (tap to
+  // toggle listening), so it needs a real accessible name/role, not just
+  // aria-hidden decoration. Its label/fill/number are kept current by
+  // syncNeuralOrb(), not by re-rendering this markup.
+  const orbLabel = !isSpeechSupported() ? "Voice input isn't supported in this browser" : voiceListening ? 'Stop listening' : 'Start listening';
   return `<div class="card voice-card">
-    <h3 style="margin:0;cursor:pointer;" id="voiceNameHeading" title="Tap to rename">${esc(voiceAssistantName() || 'Voice logger')}</h3>
+    <div class="orb-card">
+      <div class="orb" id="voiceOrbBtn" role="button" tabindex="0" aria-label="${esc(orbLabel)}">
+        <div class="orb-text">${voiceOrbTextHtml()}</div>
+      </div>
+    </div>
+    <h3 style="margin:0;cursor:pointer;text-align:center;" id="voiceNameHeading" title="Tap to rename">${esc(voiceAssistantName() || 'Voice logger')}</h3>
     ${voiceCardBodyHtml()}
   </div>`;
 }
 
 function wireVoiceCard(panel) {
+  // #voiceNameHeading and #voiceOrbBtn live outside #voiceCardBody, so a
+  // body-only renderVoiceCard() leaves them in place — guard against
+  // re-adding their listeners on every one of those (frequent) re-wires.
   const nameHeading = $('#voiceNameHeading', panel);
-  if (nameHeading) nameHeading.addEventListener('click', () => {
-    voiceNamingDraft = voiceAssistantName() || 'Atlas';
-    voiceNamingPromptOpen = true;
-    renderDashboard();
-  });
+  if (nameHeading && !nameHeading.dataset.voiceWired) {
+    nameHeading.dataset.voiceWired = '1';
+    nameHeading.addEventListener('click', () => {
+      voiceNamingDraft = voiceAssistantName() || 'Atlas';
+      voiceNamingPromptOpen = true;
+      renderDashboard();
+    });
+  }
   const nameSaveBtn = $('#voiceNameSaveBtn', panel);
   if (nameSaveBtn) nameSaveBtn.addEventListener('click', async () => {
     const input = $('#voiceNameInput', panel);
@@ -6328,12 +6454,14 @@ function wireVoiceCard(panel) {
     }
     renderVoiceCard();
   };
-  if (orbBtn) {
+  if (orbBtn && !orbBtn.dataset.voiceWired) {
+    orbBtn.dataset.voiceWired = '1';
     orbBtn.addEventListener('click', toggleListening);
     orbBtn.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleListening(); }
     });
   }
+  syncNeuralOrb(panel);
 
   const textInput = $('#voiceTextInput', panel);
   const textSubmitBtn = $('#voiceTextSubmitBtn', panel);
