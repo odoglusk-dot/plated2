@@ -911,6 +911,15 @@
   .dark-hero-card { background: linear-gradient(160deg, #25272C, #17181B); color: #fff; border-radius: 1.6rem; padding: 1rem 1.06rem; margin-bottom: 0.8rem; }
   .dark-hero-card .muted { color: #B9B6AD; }
 
+  /* ── Swipe-left-to-remove row (Today's Lift exercises) ───────────
+     .swipe-row is the overflow-hidden frame; .swipe-row-action sits
+     underneath, pinned to the right edge; .swipe-row-content is the
+     actual row content, dragged left over it via transform. */
+  .swipe-row { position: relative; overflow: hidden; }
+  .swipe-row-action { position: absolute; top: 0; right: 0; bottom: 0; width: 92px; border: none; background: var(--danger); color: #FFFFFF; font-size: 0.82rem; font-weight: 600; cursor: pointer; }
+  .swipe-row-content { position: relative; background: var(--surface); touch-action: pan-y; transition: transform 0.2s ease; }
+  .swipe-row-content.swiping { transition: none; }
+
   /* ── Lists ────────────────────────────────────────────────────── */
   .log-row { display: flex; align-items: center; justify-content: space-between; padding: 0.6rem 0; border-bottom: 1px solid var(--border); gap: 0.75rem; }
   .log-row:last-child { border-bottom: none; }
@@ -1009,6 +1018,44 @@
     .ring-wrap { width: 82px; height: 82px; }
     .ring-value { font-size: 0.9rem; }
   }
+
+  /* ── Voice logger ─────────────────────────────────────────────── */
+  .voice-card { display: flex; flex-direction: column; gap: 0.6rem; }
+  .voice-card-top { display: flex; align-items: center; gap: 0.85rem; }
+  .voice-orb-wrap { position: relative; width: 64px; height: 64px; flex: none; }
+  .voice-orb-wrap .ring-track { stroke: var(--divider); stroke-width: 7; fill: none; }
+  .voice-orb-wrap .ring-progress { stroke-width: 7; fill: none; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 52px 52px; transition: stroke-dashoffset 0.4s ease; }
+  .voice-orb-dot { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); top: 50%; left: 50%; margin: -3.5px 0 0 -3.5px; }
+  .voice-orb-dot:nth-child(1) { transform: translate(0, -22px); }
+  .voice-orb-dot:nth-child(2) { transform: rotate(72deg) translate(0, -22px); }
+  .voice-orb-dot:nth-child(3) { transform: rotate(144deg) translate(0, -22px); }
+  .voice-orb-dot:nth-child(4) { transform: rotate(216deg) translate(0, -22px); }
+  .voice-orb-dot:nth-child(5) { transform: rotate(288deg) translate(0, -22px); }
+  .voice-orb-wrap[data-phase="idle"] .voice-orb-dot { opacity: 0.35; }
+  .voice-orb-wrap[data-phase="waiting"] .voice-orb-dot { animation: voice-pulse 1.8s ease-in-out infinite; }
+  .voice-orb-wrap[data-phase="hearing"] .voice-orb-dot { animation: voice-bounce 0.55s ease-in-out infinite; }
+  .voice-orb-wrap[data-phase="thinking"] .voice-orb-dot { animation: voice-spin 1.4s linear infinite; }
+  .voice-orb-wrap[data-phase="thinking"] .voice-orb-dot:nth-child(1) { animation-delay: 0s; }
+  .voice-orb-wrap[data-phase="thinking"] .voice-orb-dot:nth-child(2) { animation-delay: -0.28s; }
+  .voice-orb-wrap[data-phase="thinking"] .voice-orb-dot:nth-child(3) { animation-delay: -0.56s; }
+  .voice-orb-wrap[data-phase="thinking"] .voice-orb-dot:nth-child(4) { animation-delay: -0.84s; }
+  .voice-orb-wrap[data-phase="thinking"] .voice-orb-dot:nth-child(5) { animation-delay: -1.12s; }
+  .voice-orb-wrap[data-phase="talking"] .voice-orb-dot { animation: voice-talk 0.35s ease-in-out infinite alternate; }
+  @keyframes voice-pulse { 0%, 100% { opacity: 0.4; } 50% { opacity: 0.9; } }
+  @keyframes voice-bounce { 0%, 100% { opacity: 0.6; transform: translate(0, -22px) scale(1); } 50% { opacity: 1; transform: translate(0, -22px) scale(1.5); } }
+  @keyframes voice-spin { 0% { opacity: 0.3; } 15% { opacity: 1; } 30% { opacity: 0.3; } 100% { opacity: 0.3; } }
+  @keyframes voice-talk { from { opacity: 0.5; transform: translate(0, -22px) scale(0.9); } to { opacity: 1; transform: translate(0, -22px) scale(1.3); } }
+  @media (prefers-reduced-motion: reduce) {
+    .voice-orb-wrap .voice-orb-dot { animation: none !important; }
+    .voice-orb-wrap[data-phase="hearing"] .voice-orb-dot,
+    .voice-orb-wrap[data-phase="talking"] .voice-orb-dot { opacity: 1; }
+    .voice-orb-wrap[data-phase="thinking"] .voice-orb-dot { opacity: 0.6; }
+  }
+  .voice-transcript { min-height: 1.1rem; font-style: italic; color: var(--text-dim); font-size: 0.85rem; }
+  .voice-confirmation { font-size: 0.9rem; }
+  .voice-privacy-line { font-size: 0.72rem; color: var(--text-faint); }
+  .voice-listening-indicator { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.72rem; color: var(--success); font-weight: 600; }
+  .voice-listening-indicator::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
 </style>
 </head>
 <body>
@@ -1452,6 +1499,8 @@ import { createClient } from './vendor/js/supabase-js.js';
 import { Capacitor } from './vendor/js/capacitor-core.js';
 import { App as CapacitorApp } from './vendor/js/capacitor-app.js';
 import { Browser as CapacitorBrowser } from './vendor/js/capacitor-browser.js';
+import { wake } from './wake-word.js';
+import { createSpeechInterface, isSpeechSupported } from './speech-interface.js';
 
 // ── Configuration ────────────────────────────────────────────────────
 // Fill these in with your Supabase project's values (Project Settings → API).
@@ -5807,6 +5856,286 @@ function computeHomeWidgetCtx() {
   return { totals, g, calorieColor, calorieRange, todaysLiftVolume, trainingStreak, todayWaterOz, todayWaterEntries, current, best, ws, latestWeight, supplementsToday, mealsPrevDays };
 }
 
+// ══════════════════════════════════════════════════════════════════
+// VOICE LOGGER
+// ══════════════════════════════════════════════════════════════════
+// One shared speech-interface instance for the whole app session — not
+// rebuilt per render, same reasoning as every other persistent-across-
+// renders piece of state in this file: a fresh instance per
+// renderDashboard() call would drop whatever the browser's own
+// recognition object was in the middle of.
+const voiceSpeech = createSpeechInterface();
+let voicePhase = 'idle'; // 'idle' | 'waiting' | 'hearing' | 'thinking' | 'talking'
+let voiceListening = false;
+let voiceTranscript = '';
+let voiceConfirmation = '';
+let voiceError = '';
+let voiceLastCommitted = null; // last successful call's [{action,table,id,row}], for Undo
+let voiceExchanges = []; // last 2 {transcript, reply} — short-term memory for corrections
+let voiceAwaitingCommand = false; // true right after an isolated "<name>" got a spoken "Yes?"
+let voiceAwaitingCommandTimer = null;
+let voiceSilenceTimer = null;
+let voiceNamingPromptOpen = false;
+let voiceNamingDraft = 'Atlas';
+
+function voiceAssistantName() {
+  return state.profile?.voice_assistant_name || null;
+}
+
+function speakVoiceReply(text) {
+  return new Promise((resolve) => {
+    if (!window.speechSynthesis || state.profile?.voice_talk_back === false || !text) { resolve(); return; }
+    try {
+      const u = new SpeechSynthesisUtterance(text);
+      u.onend = resolve;
+      u.onerror = resolve;
+      window.speechSynthesis.speak(u);
+    } catch { resolve(); }
+  });
+}
+
+function renderVoiceCard() {
+  const panel = $('#panel-dashboard');
+  const wrap = panel && $('#voiceCardBody', panel);
+  if (!wrap) return;
+  wrap.outerHTML = voiceCardBodyHtml();
+  wireVoiceCard(panel);
+}
+
+// Everything that changes per interaction lives in its own inner element
+// (#voiceCardBody) so re-rendering the voice card never forces a full
+// renderDashboard() — this fires many times a minute while listening.
+function voiceCardBodyHtml() {
+  const name = voiceAssistantName();
+  const placeholderExample = name ? `"${name}, I had three eggs and toast."` : '"Atlas, I had three eggs and toast."';
+  return `<div id="voiceCardBody">
+    <div class="voice-card-top">
+      <div class="voice-orb-wrap" data-phase="${voicePhase}">
+        <svg viewBox="0 0 104 104" style="width:100%;height:100%;">
+          ${ringSvg(voiceProteinPct(), 'var(--macro-protein)')}
+        </svg>
+        <div class="voice-orb-dot"></div><div class="voice-orb-dot"></div><div class="voice-orb-dot"></div>
+        <div class="voice-orb-dot"></div><div class="voice-orb-dot"></div>
+      </div>
+      <div style="flex:1;min-width:0;">
+        ${voiceListening ? `<span class="voice-listening-indicator">Listening</span>` : `<span class="muted small">Tap start, then say ${placeholderExample}</span>`}
+        <div class="voice-transcript">${esc(voiceTranscript)}</div>
+      </div>
+    </div>
+    ${voiceConfirmation ? `<div class="voice-confirmation">${esc(voiceConfirmation)}${voiceLastCommitted ? ` <button class="btn-link" id="voiceUndoBtn">Undo that</button>` : ''}</div>` : ''}
+    ${voiceError ? `<div class="muted small" style="color:var(--danger);">${esc(voiceError)}</div>` : ''}
+    <div class="row" style="gap:0.5rem;">
+      ${isSpeechSupported() ? `<button class="btn btn-sm ${voiceListening ? '' : 'btn-primary'}" id="voiceToggleBtn">${voiceListening ? 'Stop listening' : 'Start listening'}</button>` : ''}
+      <input class="input" id="voiceTextInput" placeholder="Or type it here" style="flex:1;">
+      <button class="btn btn-sm" id="voiceTextSubmitBtn">Send</button>
+    </div>
+    ${!isSpeechSupported() ? `<p class="muted small">Voice input isn't supported in this browser — the text box above works the same way.</p>` : ''}
+    <p class="voice-privacy-line">While listening, your device's speech service processes your audio — only the words after ${name ? `"${name}"` : 'the assistant\'s name'} are sent to Krafft.</p>
+  </div>`;
+}
+
+function voiceProteinPct() {
+  const g = state.goals || {};
+  const protein = (state.todayLogs || []).reduce((s, f) => s + (f.protein_g || 0), 0);
+  return g.protein_g > 0 ? protein / g.protein_g : 0;
+}
+
+function voiceCardHtml() {
+  // First encounter: no name saved yet and nothing's explicitly closed the
+  // prompt (there's nothing to close it to — naming is the one required
+  // step before the feature can be used at all).
+  if (!voiceAssistantName() && !voiceNamingPromptOpen) voiceNamingPromptOpen = true;
+  if (voiceNamingPromptOpen) {
+    return `<div class="card voice-card">
+      <h3>Name your voice assistant</h3>
+      <p class="muted small">Pick a name you'll say every time you want to log hands-free — something you don't say very often works best, especially if it's two or more syllables.</p>
+      <div class="field"><input class="input" id="voiceNameInput" value="${esc(voiceNamingDraft)}" maxlength="20" placeholder="e.g. Atlas"></div>
+      <button class="btn btn-primary" id="voiceNameSaveBtn">Save name</button>
+    </div>`;
+  }
+  return `<div class="card voice-card">
+    <div class="row" style="justify-content:space-between;align-items:center;">
+      <h3 style="margin:0;">${esc(voiceAssistantName() || 'Voice logger')}</h3>
+      <button class="btn-link" id="voiceRenameBtn">Rename</button>
+    </div>
+    ${voiceCardBodyHtml()}
+  </div>`;
+}
+
+function wireVoiceCard(panel) {
+  const renameBtn = $('#voiceRenameBtn', panel);
+  if (renameBtn) renameBtn.addEventListener('click', () => {
+    voiceNamingDraft = voiceAssistantName() || 'Atlas';
+    voiceNamingPromptOpen = true;
+    renderDashboard();
+  });
+  const nameSaveBtn = $('#voiceNameSaveBtn', panel);
+  if (nameSaveBtn) nameSaveBtn.addEventListener('click', async () => {
+    const input = $('#voiceNameInput', panel);
+    const raw = (input?.value || '').trim();
+    if (!/^[A-Za-z0-9 '-]{2,20}$/.test(raw)) return toast('Use 2-20 letters, numbers, spaces, hyphens, or apostrophes.');
+    const { error } = await supabase.from('profiles').update({ voice_assistant_name: raw }).eq('id', state.user.id);
+    if (error) return toast('Could not save that name: ' + error.message);
+    state.profile = { ...state.profile, voice_assistant_name: raw };
+    voiceNamingPromptOpen = false;
+    renderDashboard();
+  });
+
+  const toggleBtn = $('#voiceToggleBtn', panel);
+  if (toggleBtn) toggleBtn.addEventListener('click', () => {
+    if (!voiceAssistantName()) { voiceNamingDraft = 'Atlas'; voiceNamingPromptOpen = true; renderDashboard(); return; }
+    if (voiceListening) {
+      voiceListening = false;
+      voiceSpeech.stop();
+      voicePhase = 'idle';
+    } else {
+      voiceListening = true;
+      voicePhase = 'waiting';
+      voiceError = '';
+      voiceSpeech.start();
+    }
+    renderVoiceCard();
+  });
+
+  const textInput = $('#voiceTextInput', panel);
+  const textSubmitBtn = $('#voiceTextSubmitBtn', panel);
+  const submitTextBox = () => {
+    const val = (textInput?.value || '').trim();
+    if (!val) return;
+    if (textInput) textInput.value = '';
+    submitVoiceCommand(val);
+  };
+  if (textSubmitBtn) textSubmitBtn.addEventListener('click', submitTextBox);
+  if (textInput) textInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitTextBox(); });
+
+  const undoBtn = $('#voiceUndoBtn', panel);
+  if (undoBtn) undoBtn.addEventListener('click', undoLastVoiceCommand);
+}
+
+voiceSpeech.onText(({ text, isFinal }) => {
+  if (voicePhase === 'thinking' || voicePhase === 'talking') return;
+  if (voiceAwaitingCommand) {
+    voicePhase = 'hearing';
+    voiceTranscript = text;
+    renderVoiceCard();
+    armVoiceSilenceTimer(text);
+    return;
+  }
+  const name = voiceAssistantName();
+  if (!name) return;
+  const result = wake(text, name);
+  if (!result.matched) return; // ignore everything until the wake word is heard
+  voicePhase = 'hearing';
+  voiceTranscript = result.command;
+  renderVoiceCard();
+  if (isFinal) armVoiceSilenceTimer(result.command);
+});
+
+voiceSpeech.onError((err) => {
+  if (err === 'permission-denied') {
+    voiceListening = false;
+    voiceError = 'Microphone access was denied — you can still log by typing above.';
+  } else if (err === 'restart-failed') {
+    voiceListening = false;
+    voiceError = 'Voice recognition stopped responding — try Start listening again, or use the text box.';
+  } else if (err === 'unsupported') {
+    voiceError = "This browser doesn't support voice input — the text box above works the same way.";
+  }
+  voicePhase = 'idle';
+  renderVoiceCard();
+});
+
+// Our own controlled silence window (spec: submit 1.7s after the speaker
+// stops), reset on every new bit of text rather than trusting the
+// browser's own endpointing, which varies a lot by browser/OS.
+function armVoiceSilenceTimer(command) {
+  clearTimeout(voiceSilenceTimer);
+  voiceSilenceTimer = setTimeout(() => {
+    if (!command || !command.trim()) {
+      // Only the name was said — prompt and give the user 7s to continue
+      // without saying the wake word again.
+      voiceAwaitingCommand = true;
+      speakVoiceReply('Yes?');
+      clearTimeout(voiceAwaitingCommandTimer);
+      voiceAwaitingCommandTimer = setTimeout(() => {
+        voiceAwaitingCommand = false;
+        if (voicePhase === 'hearing') { voicePhase = 'idle'; voiceTranscript = ''; renderVoiceCard(); }
+      }, 7000);
+    } else {
+      voiceAwaitingCommand = false;
+      clearTimeout(voiceAwaitingCommandTimer);
+      submitVoiceCommand(command);
+    }
+  }, 1700);
+}
+
+async function submitVoiceCommand(command) {
+  voicePhase = 'thinking';
+  voiceError = '';
+  if (voiceListening) voiceSpeech.stop(); // don't let it hear its own reply
+  renderVoiceCard();
+
+  const now = new Date();
+  const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);
+  const todayEnd = new Date(todayStart); todayEnd.setDate(todayEnd.getDate() + 1);
+  const yesterdayStart = new Date(todayStart); yesterdayStart.setDate(yesterdayStart.getDate() - 1);
+
+  try {
+    const res = await callFunction('voice-command', {
+      transcript: command,
+      localDate: localDateStr(now),
+      localTime: now.toLocaleTimeString(),
+      todayStartUtc: todayStart.toISOString(),
+      todayEndUtc: todayEnd.toISOString(),
+      yesterdayStartUtc: yesterdayStart.toISOString(),
+      yesterdayEndUtc: todayStart.toISOString(),
+      yesterdayDate: localDateStr(yesterdayStart),
+      priorExchanges: voiceExchanges.slice(-2),
+    });
+    voiceConfirmation = res.reply;
+    voiceLastCommitted = res.committed && res.committed.length ? res.committed : null;
+    voiceExchanges = [...voiceExchanges, { transcript: command, reply: res.reply }].slice(-2);
+    await reloadAfterVoiceCommand();
+    voicePhase = 'talking';
+    voiceTranscript = '';
+    renderVoiceCard();
+    await speakVoiceReply(res.reply);
+  } catch (err) {
+    voiceConfirmation = '';
+    voiceError = err.upgradeRequired || err.consentRequired ? err.message : 'Could not process that: ' + err.message;
+  }
+  voicePhase = voiceListening ? 'waiting' : 'idle';
+  renderVoiceCard();
+  if (voiceListening) voiceSpeech.start();
+}
+
+async function undoLastVoiceCommand() {
+  if (!voiceLastCommitted) return;
+  const ops = voiceLastCommitted;
+  voiceLastCommitted = null;
+  for (const op of [...ops].reverse()) {
+    if (op.action === 'insert') {
+      await supabase.from(op.table).delete().eq('id', op.id);
+    } else if (op.action === 'delete') {
+      await supabase.from(op.table).insert(op.row);
+    }
+  }
+  voiceConfirmation = 'Undone.';
+  await reloadAfterVoiceCommand();
+  renderVoiceCard();
+}
+
+// Reloads every table the voice logger can touch and re-renders — simpler
+// and safer than inspecting exactly which tables this particular command
+// hit, and these reads are cheap. This is also what makes a voice-logged
+// entry show up in totals/streaks/PRs/charts/history exactly like a
+// manually-logged one: those are all computed from this same reloaded
+// state, regardless of who performed the insert.
+async function reloadAfterVoiceCommand() {
+  await Promise.all([loadHistory(), loadLifts(), loadWaterLog(), loadWeightLog(), loadConditioningLog().catch(() => {})]);
+  renderAll();
+}
+
 function renderDashboard() {
   const widgetCtx = computeHomeWidgetCtx();
   const { current } = widgetCtx;
@@ -5848,12 +6177,14 @@ function renderDashboard() {
       </div>
     </div>` : ''}
     ${tipsHtml(activeTips)}
+    ${voiceCardHtml()}
     ${editingHere ? backgroundControlsHtml() : ''}
     ${moduleGridHtml('nutrition_home', (key) => homeWidgetHtml(key, widgetCtx))}
     ${payoffCoachmarkHtml(widgetCtx)}
   `;
   applyHeroBackground($('#nutritionHero', panel)); // after innerHTML: targets the just-rendered .hero
   wireModuleGrid(panel, 'nutrition_home');
+  wireVoiceCard(panel);
   if (editingHere) wireBackgroundControls(panel, () => renderDashboard());
 
   const gearBtn = $('#customizeGearBtn-nutrition_home', panel);
@@ -7978,6 +8309,20 @@ function renderProfile() {
         </label>
       </div>
     </div>
+    <div class="card">
+      <h3>Voice Logger</h3>
+      <div class="field"><label>Assistant's name</label>
+        <input class="input" id="voice_settings_name" value="${esc(p.voice_assistant_name || '')}" maxlength="20" placeholder="e.g. Atlas">
+        <p class="muted small" style="margin-top:0.3rem;">2-20 characters: letters, numbers, spaces, hyphens, apostrophes. This is the wake word — a name you rarely say otherwise, ideally two or more syllables, works best.</p>
+      </div>
+      <button class="btn btn-sm" id="voice_settings_name_save">Save name</button>
+      <div class="consent-line" style="margin-top:0.9rem;">
+        <input type="checkbox" id="voice_talk_back_check" ${p.voice_talk_back === false ? '' : 'checked'}>
+        <label style="margin:0;color:var(--text-dim);font-weight:400;" for="voice_talk_back_check">
+          Talks back out loud.
+        </label>
+      </div>
+    </div>
     ${state.group ? `
     <div class="card">
       <h3>Group Notifications</h3>
@@ -8199,6 +8544,20 @@ function renderProfile() {
         <input type="checkbox" id="email_reminders_check" ${p.email_reminders_opt_out ? '' : 'checked'}>
         <label style="margin:0;color:var(--text-dim);font-weight:400;" for="email_reminders_check">
           Email me a reminder in the evening if I haven't logged any food that day.
+        </label>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Voice Logger</h3>
+      <div class="field"><label>Assistant's name</label>
+        <input class="input" id="voice_settings_name" value="${esc(p.voice_assistant_name || '')}" maxlength="20" placeholder="e.g. Atlas">
+        <p class="muted small" style="margin-top:0.3rem;">2-20 characters: letters, numbers, spaces, hyphens, apostrophes. This is the wake word — a name you rarely say otherwise, ideally two or more syllables, works best.</p>
+      </div>
+      <button class="btn btn-sm" id="voice_settings_name_save">Save name</button>
+      <div class="consent-line" style="margin-top:0.9rem;">
+        <input type="checkbox" id="voice_talk_back_check" ${p.voice_talk_back === false ? '' : 'checked'}>
+        <label style="margin:0;color:var(--text-dim);font-weight:400;" for="voice_talk_back_check">
+          Talks back out loud.
         </label>
       </div>
     </div>
@@ -8730,6 +9089,21 @@ function renderProfile() {
     if (error) { toast('Could not save preference: ' + error.message); return; }
     toast(e.target.checked ? 'Reminder emails on.' : 'Reminder emails off.');
     await loadProfile();
+  });
+
+  $('#voice_settings_name_save')?.addEventListener('click', async () => {
+    const raw = ($('#voice_settings_name')?.value || '').trim();
+    if (!/^[A-Za-z0-9 '-]{2,20}$/.test(raw)) return toast('Use 2-20 letters, numbers, spaces, hyphens, or apostrophes.');
+    const { error } = await supabase.from('profiles').update({ voice_assistant_name: raw }).eq('id', state.user.id);
+    if (error) return toast('Could not save that name: ' + error.message);
+    state.profile = { ...state.profile, voice_assistant_name: raw };
+    toast('Voice assistant renamed.');
+  });
+  $('#voice_talk_back_check')?.addEventListener('change', async (e) => {
+    const { error } = await supabase.from('profiles').upsert({ id: state.user.id, voice_talk_back: e.target.checked });
+    if (error) { toast('Could not save preference: ' + error.message); return; }
+    state.profile = { ...state.profile, voice_talk_back: e.target.checked };
+    toast(e.target.checked ? 'Voice assistant will talk back.' : 'Voice assistant will stay silent.');
   });
 
   const setWeightUnit = async (unit) => {
@@ -9270,6 +9644,30 @@ function repsDisplay(l) {
   return `${l.reps} reps × ${l.sets} sets`;
 }
 
+// The precise per-set weight for a lift row, parallel to reps_per_set.
+// Falls back to repeating the single `weight` column when weight_per_set
+// isn't set — every row before that column existed, and any insert that
+// skips it — which is exact, not approximate: `weight` already meant
+// "this row's working weight," uniform across every set.
+function weightPerSetArray(l) {
+  const n = (l.reps_per_set && l.reps_per_set.length) || l.sets || 1;
+  if (l.weight_per_set && l.weight_per_set.length === n) return l.weight_per_set;
+  return new Array(n).fill(l.weight);
+}
+
+// Single display helper used everywhere a lift row shows its weight
+// alongside repsDisplay() above, so a pyramid/drop set (saved with
+// diverging per-set weights via the edit flow) reads as "135/155/175 lb"
+// rather than one misleading number — and every other reader of `weight`
+// (PR tracking, e1RM, charts, volume, muscle map, recaps) is unaffected,
+// since none of them call this.
+function weightDisplay(l) {
+  const perSet = weightPerSetArray(l);
+  const uniform = perSet.every((w) => w === perSet[0]);
+  if (uniform) return `${toDisplayWeight(l.weight).value}${weightUnitLabel()}`;
+  return `${perSet.map((w) => toDisplayWeight(w).value).join('/')} ${weightUnitLabel()}`;
+}
+
 // flags true if the best e1RM in the last 3 sessions hasn't beaten the
 // best e1RM before that
 function detectPlateau(history) {
@@ -9517,7 +9915,7 @@ let goalCardError = '';
 let goalCardSaving = false;
 
 let liftHistoryEditingId = null;
-let liftHistoryEditForm = null; // { weight, date, repsPerSet }
+let liftHistoryEditForm = null; // { date, weightPerSet, repsPerSet } — weightPerSet/repsPerSet are parallel, one entry per set
 let liftHistoryError = '';
 let liftHistorySaving = false;
 let liftHistoryConfirmDeleteId = null;
@@ -9833,24 +10231,34 @@ function goalCardHtml(exercise, history, bestE1RM, goal) {
 
 function liftHistoryRowHtml(lift, isLast) {
   if (liftHistoryEditingId !== lift.id) {
-    return `<div class="log-row"${isLast ? ' style="border-bottom:none;"' : ''}>
+    // The whole row is the tap target (not just the small "Edit" label) —
+    // easier to hit on mobile. The button stays as a visual affordance and
+    // a keyboard-focusable target; its own click just bubbles up to this
+    // same data-lift-edit handler, so there's only one listener to wire.
+    return `<div class="log-row" style="cursor:pointer;${isLast ? 'border-bottom:none;' : ''}" data-lift-edit="${lift.id}">
       <span class="muted">${fmtLiftDate(lift.date)}</span>
       <div class="btn-group">
-        <span class="mono">${toDisplayWeight(lift.weight).value}${weightUnitLabel()} · ${repsDisplay(lift)}</span>
-        <button class="btn btn-sm btn-ghost" data-lift-edit="${lift.id}">Edit</button>
+        <span class="mono">${weightDisplay(lift)} · ${repsDisplay(lift)}</span>
+        <button class="btn btn-sm btn-ghost">Edit</button>
       </div>
     </div>`;
   }
   const f = liftHistoryEditForm;
+  // Each set is its own weight + reps + remove row — not one shared
+  // weight for the whole entry — so a pyramid/drop set (different weight
+  // each set) is editable set-by-set, not just as one aggregate blob.
   return `<div style="padding:0.75rem;${isLast ? '' : 'border-bottom:1px solid var(--border);'}display:flex;flex-direction:column;gap:0.5rem;">
-    <div class="row">
-      <input class="input mono" type="number" id="lhe_weight" value="${esc(f.weight)}" placeholder="Weight (${weightUnitLabel()})">
-      <input class="input" type="date" id="lhe_date" value="${f.date}">
+    <div class="field" style="margin-bottom:0;"><label>Date</label><input class="input" type="date" id="lhe_date" value="${f.date}"></div>
+    <div style="display:flex;flex-direction:column;gap:0.4rem;" id="lhe_setsRows">
+      ${f.weightPerSet.map((w, i) => `
+      <div style="display:flex;align-items:center;gap:0.4rem;">
+        <span class="muted small" style="width:2.8rem;flex:none;">Set ${i + 1}</span>
+        <input class="input mono" type="number" data-lhe-weight-idx="${i}" value="${esc(w)}" placeholder="${weightUnitLabel()}" style="width:72px;flex:none;">
+        <input class="input mono" type="number" data-lhe-rep-idx="${i}" value="${esc(f.repsPerSet[i])}" placeholder="reps" style="width:56px;text-align:center;flex:none;">
+        <button class="btn btn-sm btn-ghost" data-lhe-remove-set="${i}" aria-label="Remove set ${i + 1}" style="margin-left:auto;flex:none;" ${f.weightPerSet.length <= 1 ? 'disabled' : ''}>✕</button>
+      </div>`).join('')}
     </div>
-    <div class="field" style="margin-bottom:0;"><label>Sets</label><input class="input mono" type="number" id="lhe_sets" value="${f.repsPerSet.length}" style="width:70px;"></div>
-    <div class="reps-per-set-row" id="lhe_repsRow">
-      ${f.repsPerSet.map((r, i) => `<input class="input mono" type="number" data-lhe-rep-idx="${i}" value="${esc(r)}" style="width:42px;text-align:center;">`).join('')}
-    </div>
+    <button class="btn btn-sm btn-ghost" id="lhe_addSet" style="align-self:flex-start;">+ Add set</button>
     ${liftHistoryError ? `<div class="muted small" style="color:var(--danger);">${esc(liftHistoryError)}</div>` : ''}
     <div class="row" style="align-items:center;">
       <button class="btn btn-sm btn-primary" id="lhe_save" ${liftHistorySaving ? 'disabled' : ''}>${liftHistorySaving ? 'Saving…' : 'Save'}</button>
@@ -11786,13 +12194,22 @@ function todaysLiftModuleHtml(key, ctx) {
             const pct = Math.min(100, Math.round((allTimeBestE1RM / goal.target_weight) * 100));
             return `<div class="muted small">${toDisplayWeight(allTimeBestE1RM).value}/${toDisplayWeight(goal.target_weight).value} ${weightUnitLabel()} e1RM · ${pct}% to goal</div>`;
           })();
-          return `<div style="margin-top:0.75rem;padding-top:0.75rem;border-top:1px solid var(--border);">
-            <div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:wrap;">
-              <strong>${esc(exercise)}${isPR ? ' <span class="pill-soft">🏆 PR</span>' : ''}</strong>
-              <span class="muted small">${toDisplayWeight(volume, 0).value.toLocaleString()} ${weightUnitLabel()} volume · e1RM ~${toDisplayWeight(bestE1RMToday).value} ${weightUnitLabel()}</span>
+          // Swipe left to reveal "Remove" — removes every one of today's
+          // lift rows for this exercise (usually just one; the grouping
+          // above already handles an exercise logged as more than one row
+          // today). The frame (.swipe-row) carries the divider/spacing that
+          // used to live on this div itself, so revealing the action button
+          // never shifts that spacing.
+          return `<div class="swipe-row" style="margin-top:0.75rem;" data-swipe-row>
+            <button class="swipe-row-action" data-swipe-remove-exercise="${esc(exercise)}">Remove</button>
+            <div class="swipe-row-content" data-swipe-content style="padding-top:0.75rem;border-top:1px solid var(--border);">
+              <div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:wrap;">
+                <strong>${esc(exercise)}${isPR ? ' <span class="pill-soft">🏆 PR</span>' : ''}</strong>
+                <span class="muted small">${toDisplayWeight(volume, 0).value.toLocaleString()} ${weightUnitLabel()} volume · e1RM ~${toDisplayWeight(bestE1RMToday).value} ${weightUnitLabel()}</span>
+              </div>
+              ${goalLine}
+              ${sets.map((l, i) => liftHistoryRowHtml(l, i === sets.length - 1)).join('')}
             </div>
-            ${goalLine}
-            ${sets.map((l, i) => liftHistoryRowHtml(l, i === sets.length - 1)).join('')}
           </div>`;
         }).join('')}
         ${ctx.ended ? `<button class="btn btn-block" id="reopenSessionBtn" style="margin-top:0.75rem;">Reopen Session</button>` : endWorkoutButtonHtml()}
@@ -11837,6 +12254,104 @@ function wireTodaysLiftPanel(panel) {
   wireModuleGrid(panel, 'today_lift');
 }
 
+// ── Swipe-left-to-remove (Today's Lift exercise rows) ───────────────────
+// Pointer-based (touch + mouse, so it also works for a desktop drag) drag
+// on .swipe-row-content, clamped between 0 and -SWIPE_REVEAL_PX. Only one
+// row stays revealed at a time; starting a new drag, or tapping an
+// already-revealed row's content, closes whichever one was open.
+//
+// renderLiftLog rebuilds this panel's rows from scratch on every render,
+// so per-row listeners are attached fresh each time (and die with the old
+// nodes) - but a drag can cross a mouseup outside any row's own element,
+// so that one has to live on window. Installed ONCE at module load (never
+// inside wireSwipeRows, which runs on every render) and dispatches
+// through a single shared activeSwipeDrag, so repeated renders never pile
+// up duplicate window listeners.
+const SWIPE_REVEAL_PX = 92; // matches .swipe-row-action's width
+let openSwipeRow = null;
+let activeSwipeDrag = null; // { row, content, startX, startY, baseX, axis } | null
+
+function swipeClampX(x) { return Math.max(-SWIPE_REVEAL_PX, Math.min(0, x)); }
+
+function closeSwipeRow(row) {
+  const content = row.querySelector('[data-swipe-content]');
+  if (content) { content.classList.remove('swiping'); content.style.transform = 'translateX(0px)'; }
+  row.dataset.swipeOpen = '';
+  if (openSwipeRow === row) openSwipeRow = null;
+}
+
+function startSwipeDrag(row, content, x, y) {
+  if (openSwipeRow && openSwipeRow !== row) closeSwipeRow(openSwipeRow);
+  const baseX = row.dataset.swipeOpen === '1' ? -SWIPE_REVEAL_PX : 0;
+  content.classList.add('swiping');
+  activeSwipeDrag = { row, content, startX: x, startY: y, baseX, axis: null };
+}
+function moveSwipeDrag(x, y) {
+  const d = activeSwipeDrag;
+  if (!d) return;
+  const dx = x - d.startX, dy = y - d.startY;
+  if (d.axis === null) {
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+    d.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+    if (d.axis === 'y') { activeSwipeDrag = null; return; } // a vertical drag is a page scroll, not a swipe
+  }
+  if (d.axis === 'x') d.content.style.transform = `translateX(${swipeClampX(d.baseX + dx)}px)`;
+}
+function endSwipeDrag(x) {
+  const d = activeSwipeDrag;
+  if (!d) return;
+  activeSwipeDrag = null;
+  d.content.classList.remove('swiping');
+  const endX = swipeClampX(d.baseX + (d.axis === 'x' ? x - d.startX : 0));
+  const open = endX < -SWIPE_REVEAL_PX / 2;
+  d.content.style.transform = `translateX(${open ? -SWIPE_REVEAL_PX : 0}px)`;
+  d.row.dataset.swipeOpen = open ? '1' : '';
+  openSwipeRow = open ? d.row : (openSwipeRow === d.row ? null : openSwipeRow);
+}
+window.addEventListener('mousemove', (e) => moveSwipeDrag(e.clientX, e.clientY));
+window.addEventListener('mouseup', (e) => endSwipeDrag(e.clientX));
+
+function wireSwipeRows(panel) {
+  // Any previously-open row's element is already gone after this render -
+  // never carry a reference, or a stuck mid-drag, into the fresh set.
+  openSwipeRow = null;
+  activeSwipeDrag = null;
+  $$('[data-swipe-row]', panel).forEach((row) => {
+    const content = row.querySelector('[data-swipe-content]');
+    const actionBtn = row.querySelector('[data-swipe-remove-exercise]');
+    if (!content || !actionBtn) return;
+
+    content.addEventListener('touchstart', (e) => startSwipeDrag(row, content, e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+    content.addEventListener('touchmove', (e) => moveSwipeDrag(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+    content.addEventListener('touchend', (e) => endSwipeDrag(e.changedTouches[0].clientX));
+    content.addEventListener('mousedown', (e) => { startSwipeDrag(row, content, e.clientX, e.clientY); e.preventDefault(); });
+
+    // A tap on the content while this row is already revealed just closes
+    // it, rather than letting the tap fall through to whatever's now
+    // under the finger (an Edit button that shifted left along with it).
+    content.addEventListener('click', (e) => {
+      if (row.dataset.swipeOpen === '1') { e.preventDefault(); e.stopPropagation(); closeSwipeRow(row); }
+    }, true);
+
+    actionBtn.addEventListener('click', () => { closeSwipeRow(row); removeExerciseFromToday(actionBtn.dataset.swipeRemoveExercise); });
+  });
+}
+
+// Deletes every one of today's lift rows for this exercise - same
+// supabase call + loadLifts()/renderAll() refresh as the per-set delete
+// flow above (wireTodaysLiftEditEvents), just scoped to the whole
+// exercise rather than one row.
+async function removeExerciseFromToday(exercise) {
+  const today = localDateStr();
+  const ids = state.lifts.filter((l) => l.exercise === exercise && l.date === today).map((l) => l.id);
+  if (!ids.length) return;
+  const { error } = await supabase.from('lifts').delete().in('id', ids);
+  if (error) { toast('Could not remove: ' + error.message); return; }
+  await loadLifts();
+  renderAll();
+  toast(`Removed ${exercise} from today.`);
+}
+
 // Generic edit/save/delete wiring for liftHistoryRowHtml() rows, searching
 // state.lifts directly rather than a single exercise's scoped history —
 // Today's Lift can show rows from several exercises logged the same day.
@@ -11849,7 +12364,11 @@ function wireTodaysLiftEditEvents(panel) {
     if (!lift) return;
     const repsPerSet = lift.reps_per_set && lift.reps_per_set.length ? lift.reps_per_set : [lift.reps];
     liftHistoryEditingId = lift.id;
-    liftHistoryEditForm = { weight: String(toDisplayWeight(lift.weight).value), date: lift.date, repsPerSet: repsPerSet.map(String) };
+    liftHistoryEditForm = {
+      date: lift.date,
+      weightPerSet: weightPerSetArray(lift).map((w) => String(toDisplayWeight(w).value)),
+      repsPerSet: repsPerSet.map(String),
+    };
     liftHistoryError = '';
     liftHistoryConfirmDeleteId = null;
     renderLiftsTab();
@@ -11857,34 +12376,47 @@ function wireTodaysLiftEditEvents(panel) {
 
   const cancelBtn = $('#lhe_cancel', panel);
   if (cancelBtn) cancelBtn.addEventListener('click', () => { liftHistoryEditingId = null; renderLiftsTab(); });
-  const weightInput = $('#lhe_weight', panel);
-  if (weightInput) weightInput.addEventListener('input', (e) => { liftHistoryEditForm.weight = e.target.value; });
   const dateInput = $('#lhe_date', panel);
   if (dateInput) dateInput.addEventListener('change', (e) => { liftHistoryEditForm.date = e.target.value; });
-  const setsInput = $('#lhe_sets', panel);
-  if (setsInput) setsInput.addEventListener('change', (e) => {
-    const count = Math.max(1, Math.min(20, Number(e.target.value) || 1));
-    const arr = liftHistoryEditForm.repsPerSet;
-    const fillVal = arr.length ? arr[arr.length - 1] : '5';
-    while (arr.length < count) arr.push(fillVal);
-    arr.length = count;
-    renderLiftsTab();
-  });
+  $$('[data-lhe-weight-idx]', panel).forEach((inp) => inp.addEventListener('input', (e) => {
+    liftHistoryEditForm.weightPerSet[Number(e.target.dataset.lheWeightIdx)] = e.target.value;
+  }));
   $$('[data-lhe-rep-idx]', panel).forEach((inp) => inp.addEventListener('input', (e) => {
     liftHistoryEditForm.repsPerSet[Number(e.target.dataset.lheRepIdx)] = e.target.value;
+  }));
+  const addSetBtn = $('#lhe_addSet', panel);
+  if (addSetBtn) addSetBtn.addEventListener('click', () => {
+    const w = liftHistoryEditForm.weightPerSet, r = liftHistoryEditForm.repsPerSet;
+    w.push(w[w.length - 1] || '');
+    r.push(r[r.length - 1] || '');
+    renderLiftsTab();
+  });
+  $$('[data-lhe-remove-set]', panel).forEach((btn) => btn.addEventListener('click', () => {
+    if (liftHistoryEditForm.weightPerSet.length <= 1) return;
+    const idx = Number(btn.dataset.lheRemoveSet);
+    liftHistoryEditForm.weightPerSet.splice(idx, 1);
+    liftHistoryEditForm.repsPerSet.splice(idx, 1);
+    renderLiftsTab();
   }));
 
   const saveBtn = $('#lhe_save', panel);
   if (saveBtn) saveBtn.addEventListener('click', async () => {
+    const weightPerSet = liftHistoryEditForm.weightPerSet.map((w) => fromDisplayWeight(w));
     const repsPerSet = liftHistoryEditForm.repsPerSet.map((r) => Number(r) || 0);
-    if (!liftHistoryEditForm.weight || repsPerSet.length === 0) return;
+    if (!weightPerSet.length || weightPerSet.some((w) => !w) || repsPerSet.some((r) => !r)) {
+      liftHistoryError = 'Enter a weight and reps for every set.';
+      renderLiftsTab();
+      return;
+    }
     const reps = Math.round(avgReps(repsPerSet) * 10) / 10;
+    const weight = Math.max(...weightPerSet);
+    const uniform = weightPerSet.every((w) => w === weightPerSet[0]);
     liftHistorySaving = true;
     liftHistoryError = '';
     renderLiftsTab();
     const { error } = await supabase.from('lifts').update({
-      weight: fromDisplayWeight(liftHistoryEditForm.weight), sets: repsPerSet.length,
-      reps_per_set: repsPerSet, reps, date: liftHistoryEditForm.date,
+      weight, sets: repsPerSet.length, reps_per_set: repsPerSet, reps, date: liftHistoryEditForm.date,
+      weight_per_set: uniform ? null : weightPerSet,
     }).eq('id', liftHistoryEditingId);
     liftHistorySaving = false;
     if (error) { liftHistoryError = error.message || 'Failed to save.'; renderLiftsTab(); return; }
@@ -12229,6 +12761,7 @@ function renderLiftLog(panel) {
   if (cueDismiss) cueDismiss.addEventListener('click', () => { cueCardBanner = null; renderLiftsTab(); });
   wireCitationEvents(panel, renderLiftsTab);
   wireTodaysLiftEditEvents(panel);
+  wireSwipeRows(panel);
   wireTodaysLiftPanel(panel);
   wireSessionAnalysisEvents(panel);
   $('#openGlossaryBtn')?.addEventListener('click', () => { showExerciseGlossary = true; renderLiftsTab(); });
@@ -12311,8 +12844,20 @@ const CUE_CARD_GAP_DAYS = 30;
 async function addLiftFromForm() {
   const exercise = liftForm.exercise.trim();
   const repsPerSet = liftForm.repsPerSet.map((r) => Number(r) || 0);
-  if (!exercise || !liftForm.weight || repsPerSet.length === 0) return;
-  if (liftForm.isSuperset && !liftForm.supersetGroup.trim()) return;
+  // These used to fail silently — Add lift did nothing, with no error and
+  // nothing saved, so a custom exercise typed here (but missing a weight,
+  // say) looked logged to the user but was never actually written to the
+  // lifts table, and could never show up in a later search for it.
+  if (!exercise || !liftForm.weight || repsPerSet.length === 0) {
+    liftFormError = !exercise ? 'Enter an exercise name.' : !liftForm.weight ? 'Enter a weight.' : 'Enter at least one set.';
+    renderLiftsTab();
+    return;
+  }
+  if (liftForm.isSuperset && !liftForm.supersetGroup.trim()) {
+    liftFormError = 'Enter a superset group name, or turn off superset.';
+    renderLiftsTab();
+    return;
+  }
   liftFormError = '';
   const exerciseDef = exerciseDefFor(exercise);
   // Item 3 of the personalization batch: category is inferred automatically
@@ -12532,7 +13077,11 @@ function wireLiftDetailEvents(panel, exercise, history, goal) {
     const lift = history.find((l) => l.id === btn.dataset.liftEdit);
     const repsPerSet = lift.reps_per_set && lift.reps_per_set.length ? lift.reps_per_set : [lift.reps];
     liftHistoryEditingId = lift.id;
-    liftHistoryEditForm = { weight: String(toDisplayWeight(lift.weight).value), date: lift.date, repsPerSet: repsPerSet.map(String) };
+    liftHistoryEditForm = {
+      date: lift.date,
+      weightPerSet: weightPerSetArray(lift).map((w) => String(toDisplayWeight(w).value)),
+      repsPerSet: repsPerSet.map(String),
+    };
     liftHistoryError = '';
     liftHistoryConfirmDeleteId = null;
     renderLiftsTab();
@@ -12540,34 +13089,47 @@ function wireLiftDetailEvents(panel, exercise, history, goal) {
 
   const cancelBtn = $('#lhe_cancel');
   if (cancelBtn) cancelBtn.addEventListener('click', () => { liftHistoryEditingId = null; renderLiftsTab(); });
-  const weightInput = $('#lhe_weight');
-  if (weightInput) weightInput.addEventListener('input', (e) => { liftHistoryEditForm.weight = e.target.value; });
   const dateInput = $('#lhe_date');
   if (dateInput) dateInput.addEventListener('change', (e) => { liftHistoryEditForm.date = e.target.value; });
-  const setsInput = $('#lhe_sets');
-  if (setsInput) setsInput.addEventListener('change', (e) => {
-    const count = Math.max(1, Math.min(20, Number(e.target.value) || 1));
-    const arr = liftHistoryEditForm.repsPerSet;
-    const fillVal = arr.length ? arr[arr.length - 1] : '5';
-    while (arr.length < count) arr.push(fillVal);
-    arr.length = count;
-    renderLiftsTab();
-  });
+  $$('[data-lhe-weight-idx]', panel).forEach((inp) => inp.addEventListener('input', (e) => {
+    liftHistoryEditForm.weightPerSet[Number(e.target.dataset.lheWeightIdx)] = e.target.value;
+  }));
   $$('[data-lhe-rep-idx]', panel).forEach((inp) => inp.addEventListener('input', (e) => {
     liftHistoryEditForm.repsPerSet[Number(e.target.dataset.lheRepIdx)] = e.target.value;
+  }));
+  const addSetBtn = $('#lhe_addSet');
+  if (addSetBtn) addSetBtn.addEventListener('click', () => {
+    const w = liftHistoryEditForm.weightPerSet, r = liftHistoryEditForm.repsPerSet;
+    w.push(w[w.length - 1] || '');
+    r.push(r[r.length - 1] || '');
+    renderLiftsTab();
+  });
+  $$('[data-lhe-remove-set]', panel).forEach((btn) => btn.addEventListener('click', () => {
+    if (liftHistoryEditForm.weightPerSet.length <= 1) return;
+    const idx = Number(btn.dataset.lheRemoveSet);
+    liftHistoryEditForm.weightPerSet.splice(idx, 1);
+    liftHistoryEditForm.repsPerSet.splice(idx, 1);
+    renderLiftsTab();
   }));
 
   const saveBtn = $('#lhe_save');
   if (saveBtn) saveBtn.addEventListener('click', async () => {
+    const weightPerSet = liftHistoryEditForm.weightPerSet.map((w) => fromDisplayWeight(w));
     const repsPerSet = liftHistoryEditForm.repsPerSet.map((r) => Number(r) || 0);
-    if (!liftHistoryEditForm.weight || repsPerSet.length === 0) return;
+    if (!weightPerSet.length || weightPerSet.some((w) => !w) || repsPerSet.some((r) => !r)) {
+      liftHistoryError = 'Enter a weight and reps for every set.';
+      renderLiftsTab();
+      return;
+    }
     const reps = Math.round(avgReps(repsPerSet) * 10) / 10;
+    const weight = Math.max(...weightPerSet);
+    const uniform = weightPerSet.every((w) => w === weightPerSet[0]);
     liftHistorySaving = true;
     liftHistoryError = '';
     renderLiftsTab();
     const { error } = await supabase.from('lifts').update({
-      weight: fromDisplayWeight(liftHistoryEditForm.weight), sets: repsPerSet.length,
-      reps_per_set: repsPerSet, reps, date: liftHistoryEditForm.date,
+      weight, sets: repsPerSet.length, reps_per_set: repsPerSet, reps, date: liftHistoryEditForm.date,
+      weight_per_set: uniform ? null : weightPerSet,
     }).eq('id', liftHistoryEditingId);
     liftHistorySaving = false;
     if (error) { liftHistoryError = error.message || 'Failed to save.'; renderLiftsTab(); return; }
@@ -15177,6 +15739,31 @@ function wireBlockBuilderStep2(panel) {
   });
 }
 
+// Exercise names the user has logged a lift under but that aren't in the
+// curated library — typed in via the Log-a-lift "+ Add ... as a new
+// exercise" flow. Shaped like a minimal library entry so they can flow
+// through the exact same blockManualAddEntry()/display path as a real
+// catalog exercise: "Custom" stands in for equipment, and movement_type/
+// muscle_map_key stay blank since there's nothing to infer them from.
+function customExerciseOptions() {
+  const known = new Set(state.exercises.map((e) => e.name));
+  return Array.from(new Set(state.lifts.map((l) => l.exercise)))
+    .filter((name) => !known.has(name))
+    .sort()
+    .map((name) => ({ name, equipment: 'Custom', movement_type: null, muscle_map_key: null, lengthened_bias: false }));
+}
+
+// The "Add an exercise" search box's full candidate pool: the curated
+// library plus the user's own custom-named lifts (see
+// customExerciseOptions() above) — unlike the muscle-targeted swap
+// picker (blockExercisePool()), this is a plain name search with no
+// tagging requirement, so a custom exercise belongs here.
+function blockAddExerciseCandidates(day, search) {
+  const q = search.trim().toLowerCase();
+  const pool = [...state.exercises, ...customExerciseOptions()];
+  return pool.filter((e) => !day.exercises.some((d) => d.name === e.name) && (!q || e.name.toLowerCase().includes(q)));
+}
+
 // Read-only list of candidate exercises for either picker (swap or add) —
 // the container carries data-block-add-results/data-exercise-name so
 // callers can patch just this list's innerHTML (e.g. on search input)
@@ -15250,7 +15837,7 @@ function blockDayCardHtml(day, index, isExpanded) {
         <button class="btn btn-sm btn-ghost" data-block-add-cancel="${index}">Cancel</button>
       </div>
       <input class="input" placeholder="Search exercises…" value="${esc(blockPickerSearch)}" data-block-add-search="${index}" style="margin-top:0.4rem;">
-      <div data-block-add-results="${index}" style="max-height:220px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;margin-top:0.4rem;">${blockPickerResultsHtml(state.exercises.filter((e) => !day.exercises.some((d) => d.name === e.name) && (!blockPickerSearch.trim() || e.name.toLowerCase().includes(blockPickerSearch.trim().toLowerCase()))).slice(0, 30))}</div>
+      <div data-block-add-results="${index}" style="max-height:220px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;margin-top:0.4rem;">${blockPickerResultsHtml(blockAddExerciseCandidates(day, blockPickerSearch).slice(0, 30))}</div>
     </div>` : `<button class="btn btn-sm btn-ghost" data-block-day-add="${index}" style="margin-top:0.6rem;">+ Add Exercise</button>`}
     </div>
   </div>`;
@@ -15348,8 +15935,7 @@ function wireBlockBuilderEditEvents(panel) {
     blockPickerSearch = input.value;
     const dayIdx = Number(input.dataset.blockAddSearch);
     const day = blockBuilderPreview.blockDays[dayIdx];
-    const q = blockPickerSearch.trim().toLowerCase();
-    const candidates = state.exercises.filter((e) => !day.exercises.some((d) => d.name === e.name) && (!q || e.name.toLowerCase().includes(q))).slice(0, 30);
+    const candidates = blockAddExerciseCandidates(day, blockPickerSearch).slice(0, 30);
     const results = panel.querySelector(`[data-block-add-results="${dayIdx}"]`);
     if (results) results.innerHTML = blockPickerResultsHtml(candidates);
   }));
@@ -15357,7 +15943,7 @@ function wireBlockBuilderEditEvents(panel) {
     const row = e.target.closest('[data-exercise-name]');
     if (!row) return;
     const dayIdx = Number(container.dataset.blockAddResults);
-    const newEx = state.exercises.find((x) => x.name === row.dataset.exerciseName);
+    const newEx = [...state.exercises, ...customExerciseOptions()].find((x) => x.name === row.dataset.exerciseName);
     if (!newEx) return;
     const block = blockBuilderPreview;
     const day = block.blockDays[dayIdx];

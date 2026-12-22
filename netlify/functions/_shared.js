@@ -246,8 +246,8 @@ async function checkAndIncrementRateLimit(userId, token) {
 // (one row per user per day already existed) rather than a new table,
 // since this is the same "per-user-per-day usage ledger" the shared
 // counter already is.
-const FEATURE_DAILY_LIMITS = { photo: 20, analysis: 2, ask: 5 };
-const FEATURE_LABELS = { photo: 'Photo logging', analysis: 'Post-session analysis', ask: 'Ask AI' };
+const FEATURE_DAILY_LIMITS = { photo: 20, analysis: 2, ask: 5, voice: 40 };
+const FEATURE_LABELS = { photo: 'Photo logging', analysis: 'Post-session analysis', ask: 'Ask AI', voice: 'Voice logging' };
 
 async function checkAndIncrementFeatureLimit(userId, token, feature) {
   const dailyLimit = FEATURE_DAILY_LIMITS[feature];

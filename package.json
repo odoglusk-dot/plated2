@@ -3,6 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "scripts": {
-    "sync:ios": "node scripts/sync-ios.mjs && npx cap sync ios"
+    "sync:ios": "node scripts/sync-ios.mjs && npx cap sync ios",
+    "test": "node --test wake-word.test.mjs netlify/functions/*.test.mjs"
   }
 }

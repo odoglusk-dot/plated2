@@ -110,6 +110,12 @@ create table profiles (
   onboarding_step int not null default 1,
   trial_offer_seen_at timestamptz,
   payoff_coachmark_dismissed_at timestamptz,
+  -- Voice logger assistant settings — synced across devices since they
+  -- live on the profile, not local storage. voice_assistant_name is null
+  -- until the first-use naming prompt is completed. See
+  -- supabase-schema-phase44-voice-logger.sql.
+  voice_assistant_name text,
+  voice_talk_back boolean not null default true,
   created_at timestamptz not null default now()
 );
 
@@ -188,7 +194,7 @@ create table food_logs (
   carbs_g numeric not null,
   fat_g numeric not null,
   source text not null default 'manual' check (
-    source in ('manual', 'ai_text', 'ai_photo', 'favorite', 'common', 'barcode')
+    source in ('manual', 'ai_text', 'ai_photo', 'favorite', 'common', 'barcode', 'ai_voice')
   ),
   photo_path text,
   -- Only ever populated by a barcode scan (Open Food Facts) — no other
@@ -406,6 +412,9 @@ create table ai_usage (
   photo_count int not null default 0,
   analysis_count int not null default 0,
   ask_count int not null default 0,
+  -- Voice logger's own daily cap, same mechanism, added in
+  -- supabase-schema-phase44-voice-logger.sql.
+  voice_count int not null default 0,
   primary key (user_id, usage_date)
 );
 
@@ -752,6 +761,22 @@ create table lifts (
   -- by default, meaning "use the library lookup," same as before this
   -- column existed. See supabase-schema-phase32-multi-muscle-tagging.sql.
   muscle_map_keys text[] not null default '{}',
+  -- Parallel to reps_per_set (same length/index alignment) — lets one row
+  -- represent a pyramid/drop set with a different weight on each set
+  -- instead of assuming the same weight throughout. Nullable with no
+  -- default, so every row that doesn't set it (everything before this
+  -- column existed, and any insert that skips it) keeps meaning exactly
+  -- what it always meant: `weight` above is still this row's single
+  -- working weight, read as such everywhere else in the app (PR
+  -- tracking, e1RM, volume, charts, weekly hard sets, muscle map,
+  -- monthly recaps) — none of that changes. See
+  -- supabase-schema-phase43-per-set-weight.sql.
+  weight_per_set numeric[],
+  -- A timed hold (plank, wall-sit) has no rep count, so its duration
+  -- goes here instead; reps_per_set[i] is 0 for a set recorded this way.
+  -- Same nullable/additive reasoning as weight_per_set above. See
+  -- supabase-schema-phase43-per-set-weight.sql.
+  seconds_per_set numeric[],
   created_at timestamptz not null default now()
 );
 
