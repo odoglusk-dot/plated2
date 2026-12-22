@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateAndClampResponse, shapeSaveOperations, buildSystemPrompt } from './voice-command-logic.js';
+import { validateAndClampResponse, shapeSaveOperations, buildSystemPrompt } from '../voice-command-logic.js';
 
 const baseContext = () => ({
   localDate: '2026-12-22',

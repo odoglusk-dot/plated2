@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handler } from './voice-command.js';
+import { handler } from '../voice-command.js';
 
 // These two cases are reachable with zero network access — both are
 // rejected before voice-command.js ever calls out to Supabase/Anthropic,
