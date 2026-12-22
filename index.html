@@ -6180,6 +6180,7 @@ let voicePhase = 'idle'; // 'idle' | 'waiting' | 'hearing' | 'thinking' | 'talki
 let voiceListening = false;
 let voiceTranscript = '';
 let voiceConfirmation = '';
+let voiceConfirmationTimer = null;
 let voiceError = '';
 let voiceLastCommitted = null; // last successful call's [{action,table,id,row}], for Undo
 let voiceExchanges = []; // last 2 {transcript, reply} — short-term memory for corrections
@@ -6511,6 +6512,17 @@ voiceSpeech.onError((err) => {
   renderVoiceCard();
 });
 
+// Auto-dismisses the "Logged..."/"Undone." confirmation line (and its Undo
+// link) after 30s so it doesn't sit there stale once the user's moved on.
+function armVoiceConfirmationTimer() {
+  clearTimeout(voiceConfirmationTimer);
+  voiceConfirmationTimer = setTimeout(() => {
+    voiceConfirmation = '';
+    voiceLastCommitted = null;
+    renderVoiceCard();
+  }, 30000);
+}
+
 // Our own controlled silence window (spec: submit 1.7s after the speaker
 // stops), reset on every new bit of text rather than trusting the
 // browser's own endpointing, which varies a lot by browser/OS.
@@ -6560,6 +6572,7 @@ async function submitVoiceCommand(command) {
     });
     voiceConfirmation = res.reply;
     voiceLastCommitted = res.committed && res.committed.length ? res.committed : null;
+    armVoiceConfirmationTimer();
     voiceExchanges = [...voiceExchanges, { transcript: command, reply: res.reply }].slice(-2);
     await reloadAfterVoiceCommand();
     voicePhase = 'talking';
@@ -6568,6 +6581,7 @@ async function submitVoiceCommand(command) {
     await speakVoiceReply(res.reply);
   } catch (err) {
     voiceConfirmation = '';
+    clearTimeout(voiceConfirmationTimer);
     voiceError = err.upgradeRequired || err.consentRequired ? err.message : 'Could not process that: ' + err.message;
   }
   voicePhase = voiceListening ? 'waiting' : 'idle';
@@ -6587,6 +6601,7 @@ async function undoLastVoiceCommand() {
     }
   }
   voiceConfirmation = 'Undone.';
+  armVoiceConfirmationTimer();
   await reloadAfterVoiceCommand();
   renderVoiceCard();
 }
