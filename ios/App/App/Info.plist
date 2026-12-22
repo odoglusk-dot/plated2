@@ -22,8 +22,16 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Krafft uses your camera to take a photo of your food so AI can estimate its macros.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Krafft listens for your voice assistant's name so you can log food and workouts hands-free.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Krafft turns your speech into text so you can log food and workouts hands-free.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
