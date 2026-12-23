@@ -120,13 +120,34 @@ async function callStripe(path, { method = 'POST', params } = {}) {
   return data;
 }
 
+// Every call from the iOS app is cross-origin (the WKWebView's own origin
+// is capacitor://localhost, not this site's domain — see callFunction()'s
+// own comment in index.html for why that fetch has to be absolute at all).
+// These functions never needed CORS handling before since the web app only
+// ever called them same-origin; wildcard is the right call here rather
+// than an origin allowlist, since nothing here relies on cookies/ambient
+// browser credentials - every real permission check is an explicit Bearer
+// token (verifyUser) or a webhook's own shared-secret/signature, neither of
+// which CORS protects or weakens.
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'content-type, authorization',
+};
+
 // Wraps a handler so ANY uncaught exception — including ones from code paths
 // that don't have their own try/catch, which is a bug, not a design choice —
 // still gets reported to Sentry before the client gets a response. Handlers
 // keep their own try/catch blocks for cases that want a specific status code
 // or a friendlier error message; this is the backstop for everything else.
+// Also answers a CORS preflight (OPTIONS) before it ever reaches the real
+// handler — none of them expect that method, and every one of them is
+// wrapped by this, so this is the one place that needs to know about it.
 function withErrorReporting(fn, functionName) {
   return async (event, context) => {
+    if (event.httpMethod === 'OPTIONS') {
+      return { statusCode: 204, headers: CORS_HEADERS, body: '' };
+    }
     try {
       return await fn(event, context);
     } catch (err) {
@@ -139,7 +160,7 @@ function withErrorReporting(fn, functionName) {
 function jsonResponse(statusCode, body) {
   return {
     statusCode,
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...CORS_HEADERS },
     body: JSON.stringify(body),
   };
 }
