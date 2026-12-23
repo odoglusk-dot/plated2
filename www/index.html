@@ -1367,6 +1367,7 @@
       <button type="button" class="btn btn-primary btn-block" id="paywallSubscribeBtn">Start 7-Day Free Trial</button>
       <p class="muted small" style="text-align:center;margin-top:0.5rem;">$4.99/month after the trial. Cancel anytime. <a href="terms.html" target="_blank" rel="noopener">Terms</a> &amp; <a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p>
       <button type="button" class="btn btn-ghost btn-block" id="paywallCloseBtn" style="margin-top:0.5rem;">Maybe Later — Back to Krafft</button>
+      <button type="button" class="btn btn-ghost btn-block hidden" id="paywallRestoreBtn" style="margin-top:0.5rem;">Restore Purchases</button>
       <div id="paywallError" style="color:var(--danger);font-size:0.85rem;margin-top:0.5rem;min-height:1em;text-align:center;"></div>
       <p class="muted" style="font-size:0.8rem;text-align:center;margin-top:0.75rem;">Questions about a charge? <a id="paywallBillingHelpLink" href="#">Contact us</a> before disputing with your bank — we're happy to help directly.</p>
       <button type="button" class="btn btn-ghost btn-block" id="paywallSignOutBtn" style="margin-top:0.5rem;">Sign Out</button>
@@ -1518,6 +1519,7 @@ import { App as CapacitorApp } from './vendor/js/capacitor-app.js';
 import { Browser as CapacitorBrowser } from './vendor/js/capacitor-browser.js';
 import { wake } from './wake-word.js';
 import { createSpeechInterface, isSpeechSupported } from './speech-interface.js';
+import { Purchases } from './vendor/js/purchases-capacitor.js';
 
 // ── Configuration ────────────────────────────────────────────────────
 // Fill these in with your Supabase project's values (Project Settings → API).
@@ -1530,17 +1532,79 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 const SUPPORT_EMAIL = 'odoglusk+platedsupport@gmail.com';
 
-// ── iOS external-purchase flow (App Store readiness batch, item 7) ─────
-// Apple's external-purchase-link entitlement (US) lets a Reader-type app
-// send users to an outside website to buy, instead of Apple's in-app
-// purchase — but the in-app side still can't show an embedded card form or
-// a price comparison against Apple. IOS_EXTERNAL_PURCHASE_ENABLED is the
-// single switch: flip to false to hide every upgrade entry point on iOS
-// instead (e.g. if this ever moves to real Apple IAP), without touching
-// any of the call sites below.
-const IOS_EXTERNAL_PURCHASE_ENABLED = true;
+// ── iOS in-app purchases (RevenueCat) ───────────────────────────────────
+// RevenueCat wraps Apple's real StoreKit In-App Purchase — iOS subscribers
+// pay through Apple, same as any other App Store app (this replaced an
+// earlier, never-finished plan to route iOS purchases to Stripe via
+// Apple's separate, harder-to-qualify-for External Purchase Link
+// entitlement). Public API key, from the RevenueCat dashboard (Project
+// settings -> API keys -> "App Store" key, starts with "appl_") — safe to
+// expose client-side, same reasoning as the Supabase anon key above: this
+// key can only start a purchase/read entitlements, nothing else is
+// authorized by it. Leave the placeholder in and iOS purchasing just stays
+// off (canShowIosUpgrade() below) instead of the app crashing on a bad key.
+const REVENUECAT_IOS_API_KEY = 'appl_REPLACE_ME';
+const REVENUECAT_PRO_ENTITLEMENT_ID = 'pro';
 const IS_IOS_APP = Capacitor.getPlatform() === 'ios';
-function canShowIosUpgrade() { return !IS_IOS_APP || IOS_EXTERNAL_PURCHASE_ENABLED; }
+const REVENUECAT_READY = IS_IOS_APP && REVENUECAT_IOS_API_KEY && !REVENUECAT_IOS_API_KEY.includes('REPLACE_ME');
+function canShowIosUpgrade() { return !IS_IOS_APP || REVENUECAT_READY; }
+
+if (REVENUECAT_READY) {
+  Purchases.configure({ apiKey: REVENUECAT_IOS_API_KEY });
+}
+// Only ever call Purchases.logOut() after a real logIn() succeeded —
+// RevenueCat's SDK throws if you log out an already-anonymous user, which
+// is the state before any logIn() call and right after a prior logOut().
+let revenueCatLoggedIn = false;
+async function revenueCatLogIn(userId) {
+  if (!REVENUECAT_READY) return;
+  try {
+    await Purchases.logIn({ appUserID: userId });
+    revenueCatLoggedIn = true;
+  } catch (err) {
+    reportError(err);
+  }
+}
+async function revenueCatLogOut() {
+  if (!REVENUECAT_READY || !revenueCatLoggedIn) return;
+  revenueCatLoggedIn = false;
+  try { await Purchases.logOut(); } catch (err) { reportError(err); }
+}
+
+// RevenueCat confirming a purchase/restore just means Apple's side is
+// done — the subscriptions-table write this app actually reads still
+// happens async via revenuecat-webhook.js, same two-step shape as the
+// existing Stripe checkout-success handling in enterApp(). Shared by the
+// purchase and restore flows below so neither has to guess how long to wait.
+async function pollForSubscriptionAccess() {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const sub = await fetchSubscription();
+    if (hasAccess(sub)) return true;
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+  return false;
+}
+
+// The purchase flow for both the paywall screen and the onboarding trial
+// offer (see their own call sites) — fetches whatever's configured as the
+// "default" offering in the RevenueCat dashboard and buys its first package.
+async function purchaseProViaRevenueCat() {
+  const offerings = await Purchases.getOfferings();
+  const current = offerings.current;
+  const pkg = current?.availablePackages?.[0];
+  if (!pkg) throw new Error("Subscriptions aren't available right now — please try again shortly.");
+  try {
+    await Purchases.purchasePackage({ aPackage: pkg });
+  } catch (err) {
+    if (err.userCancelled) {
+      const cancelErr = new Error('cancelled');
+      cancelErr.userCancelled = true;
+      throw cancelErr;
+    }
+    throw new Error(err.message || 'Could not complete the purchase.');
+  }
+  await pollForSubscriptionAccess();
+}
 
 // auth-callback.html's own redirect only ever works from a real https
 // page — on native, window.location.origin is capacitor://localhost,
@@ -2458,19 +2522,53 @@ $('#paywallSignOutBtn').addEventListener('click', async () => {
 
 $('#paywallCloseBtn').addEventListener('click', () => closeUpgradeScreen());
 
+// Apple requires a visible way to restore a prior purchase for any app
+// using real StoreKit subscriptions (e.g. a reinstall, or signing into a
+// second device) — only relevant on iOS, where RevenueCat/StoreKit is
+// actually the purchase path.
+if (IS_IOS_APP) $('#paywallRestoreBtn').classList.remove('hidden');
+$('#paywallRestoreBtn').addEventListener('click', async () => {
+  const btn = $('#paywallRestoreBtn');
+  const originalLabel = btn.textContent;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner spinner-sm"></span>Restoring…';
+  try {
+    await Purchases.restorePurchases();
+    if (await pollForSubscriptionAccess()) {
+      closeUpgradeScreen();
+      renderAll();
+    } else {
+      $('#paywallError').textContent = 'No active purchase found for this Apple ID.';
+    }
+  } catch (err) {
+    reportError(err);
+    $('#paywallError').textContent = err.message || 'Could not restore purchases.';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = originalLabel;
+  }
+});
+
 $('#paywallSubscribeBtn').addEventListener('click', async () => {
   $('#paywallError').textContent = '';
   const btn = $('#paywallSubscribeBtn');
   btn.disabled = true;
   const originalLabel = btn.textContent;
-  btn.innerHTML = `<span class="spinner spinner-sm"></span>${IS_IOS_APP ? 'Opening krafft.app…' : 'Starting checkout…'}`;
+  btn.innerHTML = `<span class="spinner spinner-sm"></span>${IS_IOS_APP ? 'Processing…' : 'Starting checkout…'}`;
   try {
-    const { url } = await callFunction('create-checkout-session', { platform: IS_IOS_APP ? 'ios' : 'web' });
+    if (IS_IOS_APP) {
+      await purchaseProViaRevenueCat();
+      closeUpgradeScreen();
+      renderAll();
+      return;
+    }
+    const { url } = await callFunction('create-checkout-session', { platform: 'web' });
     await openBillingUrl(url);
-    if (IS_IOS_APP) { btn.disabled = false; btn.textContent = originalLabel; }
   } catch (err) {
-    reportError(err);
-    $('#paywallError').textContent = err.message || 'Could not start checkout.';
+    if (!err.userCancelled) {
+      reportError(err);
+      $('#paywallError').textContent = err.message || 'Could not start checkout.';
+    }
     btn.disabled = false;
     btn.textContent = originalLabel;
   }
@@ -2503,6 +2601,7 @@ supabase.auth.onAuthStateChange((event, session) => {
     // definition — show the landing page now that the auth check is done.
     $('#landingScreen').classList.remove('hidden');
   } else {
+    revenueCatLogOut();
     $('#app').classList.add('hidden');
     $('#paywallScreen').classList.add('hidden');
     $('#landingScreen').classList.add('hidden');
@@ -3218,13 +3317,23 @@ function renderTrialOfferScreen() {
   if (startBtn) startBtn.addEventListener('click', async () => {
     startBtn.disabled = true;
     const originalLabel = startBtn.textContent;
-    startBtn.innerHTML = `<span class="spinner spinner-sm"></span>${IS_IOS_APP ? 'Opening krafft.app…' : 'Starting checkout…'}`;
+    startBtn.innerHTML = `<span class="spinner spinner-sm"></span>${IS_IOS_APP ? 'Processing…' : 'Starting checkout…'}`;
     try {
-      const { url } = await callFunction('create-checkout-session', { platform: IS_IOS_APP ? 'ios' : 'web' });
+      if (IS_IOS_APP) {
+        // The trial itself is an introductory offer configured on the
+        // product in App Store Connect — purchasePackage() applies it
+        // automatically for an eligible subscriber, nothing to pass here.
+        await purchaseProViaRevenueCat();
+        await markTrialOfferSeen();
+        closeTrialOfferScreen();
+        renderAll();
+        return;
+      }
+      const { url } = await callFunction('create-checkout-session', { platform: 'web' });
       await markTrialOfferSeen();
       await openBillingUrl(url);
-      if (IS_IOS_APP) closeTrialOfferScreen(); // web navigates away entirely; nothing left to close
     } catch (err) {
+      if (err.userCancelled) { startBtn.disabled = false; startBtn.textContent = originalLabel; return; }
       reportError(err);
       toast(err.message || 'Could not start checkout.');
       startBtn.disabled = false;
@@ -3258,6 +3367,7 @@ async function enterApp(session) {
   $('#initialLoadingScreen').classList.add('hidden');
   $('#landingScreen').classList.add('hidden');
   $('#authScreen').classList.add('hidden');
+  await revenueCatLogIn(session.user.id);
 
   try {
     const params = new URLSearchParams(window.location.search);
@@ -9504,12 +9614,21 @@ function renderProfile() {
   if (manageSubBtn) manageSubBtn.addEventListener('click', async () => {
     const btn = $('#manage_subscription_btn');
     const originalLabel = btn.textContent;
+    if (IS_IOS_APP) {
+      // An iOS subscription here is a real Apple one (via RevenueCat) —
+      // there's no Stripe customer to open a portal for. Apple's own
+      // subscription management page is the standard way to let someone
+      // cancel/change plan/see billing history for it (no RevenueCat SDK
+      // call needed — this isn't app-specific, it's the same page for any
+      // App Store subscription).
+      await CapacitorBrowser.open({ url: 'https://apps.apple.com/account/subscriptions' });
+      return;
+    }
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner spinner-sm"></span>Opening billing portal…';
     try {
       const { url } = await callFunction('create-portal-session', {});
       await openBillingUrl(url);
-      if (IS_IOS_APP) { btn.disabled = false; btn.textContent = originalLabel; }
     } catch (err) {
       reportError(err);
       toast('Could not open billing portal: ' + err.message);

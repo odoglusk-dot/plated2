@@ -22,8 +22,11 @@ other static asset.
 | `capacitor-browser.js` | `@capacitor/browser@6` | same, ESM |
 | `zxing-library.js` | `@zxing/library@0.21.3` | `esbuild` minify of the package's own `umd/index.min.js` (attaches `window.ZXing`, unchanged) |
 | `chart.js` | `chart.js@4.4.4` | `esbuild` minify of the package's own `dist/chart.umd.js` (attaches `window.Chart`, unchanged) |
+| `purchases-capacitor.js` | `@revenuecat/purchases-capacitor@15.5.0` | same, ESM, `export * from '@revenuecat/purchases-capacitor'` |
 
-`index.html` imports the four ESM files directly (`import { createClient } from './vendor/js/supabase-js.js'`, etc.) and loads the two UMD files via a plain `<script src>` injected lazily on first use, exactly as it did with the CDN URLs — only the `src` changed.
+`index.html` imports the five ESM files directly (`import { createClient } from './vendor/js/supabase-js.js'`, etc.) and loads the two UMD files via a plain `<script src>` injected lazily on first use, exactly as it did with the CDN URLs — only the `src` changed.
+
+`@revenuecat/purchases-capacitor` is different from the other four in one way: unlike `@capacitor/core`/`app`/`browser` (JS-only shims over native iOS APIs Capacitor itself already ships), this one also brings a real native Swift SDK — that part isn't vendored here, it's pulled in the normal Capacitor way (`npm install` added it to `package.json`'s real dependencies, and `npx cap sync ios` wrote it into `ios/App/App/CapApp-SPM/Package.swift` as a Swift Package dependency, resolved by Xcode like `@capacitor/app`/`@capacitor/browser` already are). Only the JS side needed vendoring, for the same offline/no-CDN reason as everything else here.
 
 ## vendor/fonts/
 
@@ -48,16 +51,19 @@ mkdir /tmp/krafft-vendor-build && cd /tmp/krafft-vendor-build
 echo '{"name":"krafft-vendor-build","private":true}' > package.json
 npm install esbuild @supabase/supabase-js@2 @capacitor/core@6 @capacitor/app@6 \
   @capacitor/browser@6 @zxing/library@0.21.3 chart.js@4.4.4 \
-  @fontsource-variable/fraunces@5 @fontsource/inter@5 @fontsource/ibm-plex-mono@5
+  @fontsource-variable/fraunces@5 @fontsource/inter@5 @fontsource/ibm-plex-mono@5 \
+  @revenuecat/purchases-capacitor@15
 
 echo "export * from '@supabase/supabase-js';" > e-supabase.mjs
 echo "export * from '@capacitor/core';" > e-core.mjs
 echo "export * from '@capacitor/app';" > e-app.mjs
 echo "export * from '@capacitor/browser';" > e-browser.mjs
+echo "export * from '@revenuecat/purchases-capacitor';" > e-purchases.mjs
 npx esbuild e-supabase.mjs --bundle --format=esm --minify --outfile=supabase-js.js
 npx esbuild e-core.mjs --bundle --format=esm --minify --outfile=capacitor-core.js
 npx esbuild e-app.mjs --bundle --format=esm --minify --outfile=capacitor-app.js
 npx esbuild e-browser.mjs --bundle --format=esm --minify --outfile=capacitor-browser.js
+npx esbuild e-purchases.mjs --bundle --format=esm --minify --outfile=purchases-capacitor.js
 npx esbuild node_modules/@zxing/library/umd/index.min.js --bundle --minify --outfile=zxing-library.js
 npx esbuild node_modules/chart.js/dist/chart.umd.js --minify --outfile=chart.js
 

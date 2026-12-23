@@ -457,6 +457,7 @@ create table subscriptions (
     check (status in ('free', 'trialing', 'active', 'canceled', 'past_due', 'unpaid')),
   stripe_customer_id text,
   stripe_subscription_id text,
+  revenuecat_app_user_id text, -- phase45: iOS native IAP via RevenueCat, written by revenuecat-webhook.js
   current_period_end timestamptz,
   cancel_at_period_end boolean not null default false,
   trial_reminder_sent_at timestamptz,
