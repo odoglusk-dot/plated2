@@ -7762,9 +7762,20 @@ function fileToBase64(file) {
   });
 }
 
+// On native, window.location.origin (and so a bare relative fetch) is
+// capacitor://localhost, which Capacitor's local scheme handler resolves
+// against the app's own bundled files, not the internet - there is no
+// Netlify function to find at that "path", so the request just 404s
+// entirely client-side without ever reaching the real backend. Every AI
+// feature, voice command, checkout, and account action goes through this
+// one function, so this silently broke all of them on iOS - not just AI.
+function netlifyFunctionsBase() {
+  return IS_IOS_APP ? WEB_ORIGIN : '';
+}
+
 async function callFunction(name, body) {
   const token = state.session?.access_token;
-  const res = await fetch(`/.netlify/functions/${name}`, {
+  const res = await fetch(`${netlifyFunctionsBase()}/.netlify/functions/${name}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
@@ -8712,7 +8723,11 @@ function renderLearningPaths(panel) {
 // shape — only a hash of the token is ever stored, and it's shown here
 // exactly once, right after generation.
 function healthSyncEndpointUrl() {
-  return `${window.location.origin}/.netlify/functions/health-sync`;
+  // Same capacitor://localhost trap as callFunction() above - this one
+  // matters even more here, since the whole point of this URL is to be
+  // copied out of the app into an iOS Shortcut, which has no idea what
+  // "capacitor://" means either.
+  return `${netlifyFunctionsBase()}/.netlify/functions/health-sync`;
 }
 
 function renderHealthSyncSetup(panel) {
