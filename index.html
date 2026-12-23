@@ -1636,6 +1636,27 @@ CapacitorApp.addListener('appUrlOpen', ({ url }) => {
   window.location.reload();
 });
 
+// Every privacy.html/terms.html/support.html link (9 scattered occurrences,
+// some target="_blank", some not) relied on plain <a> default behavior,
+// which doesn't reliably do anything useful inside Capacitor's WKWebView:
+// target="_blank" has no window/tab to open into (WKWebView has none, and
+// this app never configured a window-open delegate for it, so those taps
+// likely did nothing at all), and even a same-window href navigates the
+// whole app away from its own SPA state with no way back. One delegated
+// listener catches all of them (present and future) rather than editing
+// nine template call sites — opens the real hosted page in the system
+// browser sheet instead, matching how every other external link in this
+// app already behaves on iOS (openBillingUrl, the auth deep-link, etc.).
+if (IS_IOS_APP) {
+  const IOS_EXTERNAL_DOC_LINKS = new Set(['privacy.html', 'terms.html', 'support.html']);
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('a[href]');
+    if (!a || !IOS_EXTERNAL_DOC_LINKS.has(a.getAttribute('href'))) return;
+    e.preventDefault();
+    CapacitorBrowser.open({ url: `${WEB_ORIGIN}/${a.getAttribute('href')}` });
+  });
+}
+
 // Opens a Stripe-hosted URL (checkout or the billing portal) — the system
 // browser on iOS, since Apple's rule is "never an embedded purchase flow
 // in the app," same tab everywhere else (web, or iOS with the flag off
