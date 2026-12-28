@@ -3915,7 +3915,7 @@ function screenSheetTitleFor(tab) {
     if (showBlockBuilder) return 'Block Builder';
     if (showExerciseGlossary) return 'Exercise Library';
     if (liftsSelectedExercise) return liftsSelectedExercise;
-    return liftsSubTab === 'training' ? 'Training' : 'Log a Lift';
+    return 'Lifting';
   }
   return SHEET_TAB_TITLES[tab] || '';
 }
@@ -10800,7 +10800,6 @@ let cueCardBanner = null; // { trigger: 'first'|'gap', def: exercises row } — 
 let showExerciseGlossary = false;
 let glossaryFilter = { search: '', muscleGroup: '', equipment: '', type: '' };
 let glossaryExpandedName = null;
-let liftsSubTab = 'log'; // 'log' | 'training'
 // The old log-a-lift form (weight/sets/reps-per-set/body-region/muscle-
 // map/superset fields) is no longer part of the default live-logging
 // path (Phase 3's quick-workout/A2 flow owns that now) — kept only for
@@ -13543,15 +13542,87 @@ function renderLiftLog(panel) {
   // exercises); "Training" is the planning/reference content (split,
   // block builder, weekly volume, muscle map, stats, PRs, history) — same
   // split as before, now a real sub-tab instead of a collapsed section.
-  const liftLogSubTabHtml = `
+  // Phase46: merged the old Log/Training sub-tabs into one scrollable
+  // "Lifting" home — Today's Lift is the hero up top, program/stats/PRs
+  // follow below, exercise library at the bottom. See renderLiftsTab().
+  const liftsHomeHtml = `
     ${todaysLiftPanelHtml()}
+    ${todaysFocusHtml()}
     ${suggestedExercisesHtml(exercises)}
     <div class="row" style="justify-content:space-between;align-items:center;padding:0.25rem 0.1rem;">
       <button class="btn-link" id="openGlossaryBtn">&#128214; Browse exercises</button>
       <button class="btn-link" id="pastSessionToggleBtn">${showPastSessionLog ? 'Hide' : 'Log a past session'}</button>
     </div>
     ${showPastSessionLog ? pastSessionLogFormHtml(groupsForFormDate) : ''}
+
+    <div class="mono small" style="text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim);margin:1.2rem 0 0.5rem;">Your Program</div>
+    ${planSummaryCardHtml()}
+    ${blockBuilderSummaryCardHtml()}
+
+    <div class="mono small" style="text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim);margin:1.2rem 0 0.5rem;">Stats &amp; Volume</div>
+    <div class="stat-grid-2">
+      <div class="stat-card-sm">
+        <h3>Bodyweight</h3>
+        <div class="stat-num">${latestBodyweightEntry(state.weightLog) ? toDisplayWeight(latestBodyweightEntry(state.weightLog).weight_lb, 1).value : '—'} <span class="muted small">${weightUnitLabel()}</span></div>
+        <div class="muted small">${latestBodyweightEntry(state.weightLog) ? latestBodyweightEntry(state.weightLog).logged_date : 'no entries yet'}</div>
+      </div>
+      <div class="stat-card-sm">
+        <h3>Lifting Streak</h3>
+        <div class="stat-num">${computeTrainingStreak(lifts)} <span class="muted small">day${computeTrainingStreak(lifts) === 1 ? '' : 's'}</span></div>
+        <div class="muted small">${computeTrainingStreak(lifts) ? 'keep it going' : 'log today to start one'}</div>
+      </div>
+      <div class="stat-card-sm">
+        <h3>Lifts Logged</h3>
+        <div class="stat-num">${lifts.length}</div>
+        <div class="muted small">${Object.keys(prs).length} exercises tracked</div>
+      </div>
+      <div class="stat-card-sm">
+        <h3>Career Volume</h3>
+        <div class="stat-num">${toDisplayWeight(lifts.reduce((sum, l) => sum + l.weight * totalReps(l), 0), 0).value.toLocaleString()} <span class="muted small">${weightUnitLabel()}</span></div>
+        ${volumeFunFact(lifts.reduce((sum, l) => sum + l.weight * totalReps(l), 0)) ? `<div class="muted small" style="color:var(--accent);">${esc(volumeFunFact(lifts.reduce((sum, l) => sum + l.weight * totalReps(l), 0)))}</div>` : ''}
+      </div>
+    </div>
+    ${weeklyHardSetsHtml(lifts)}
+    ${muscleMapHtml(lifts)}
+
+    ${(() => {
+      const prList = Object.values(prs).sort((a, b) => b.date.localeCompare(a.date));
+      if (!prList.length) return '';
+      return `
+    <div>
+      <h3 style="margin:1.2rem 0 0.5rem;">Personal records</h3>
+      <div style="display:flex;gap:0.75rem;overflow-x:auto;padding-bottom:0.4rem;">
+        ${prList.map((pr) => {
+          const history = lifts.filter((l) => l.exercise === pr.exercise).sort((a, b) => a.date.localeCompare(b.date));
+          return `
+          <div class="card" style="min-width:150px;flex-shrink:0;margin-bottom:0;cursor:pointer;" data-pr-open="${esc(pr.exercise)}">
+            <div style="font-size:0.85rem;font-weight:600;color:var(--accent);margin-bottom:0.25rem;">${esc(pr.exercise)}</div>
+            <div class="stat-num" style="font-size:1.2rem;">${toDisplayWeight(pr.weight).value} <span class="muted small">${weightUnitLabel()}</span></div>
+            <div class="muted small">${pr.date}</div>
+            ${history.length > 1 ? `<div style="margin-top:0.35rem;">${miniLineSvg(history.map((l) => l.weight), 130, 32)}</div>` : ''}
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+    })()}
+    ${(() => {
+      const recent = [...lifts].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
+      if (!recent.length) return '';
+      return `
+    <div>
+      <h3 style="margin:1.2rem 0 0.5rem;">Recent sessions</h3>
+      <div class="card" style="padding:0;">
+        ${recent.map((l) => `
+          <div class="log-row">
+            <span>${esc(l.exercise)}</span>
+            <span class="mono muted">${toDisplayWeight(l.weight).value}${weightUnitLabel()} · ${repsDisplay(l)} · ${l.date}</span>
+          </div>`).join('')}
+      </div>
+    </div>`;
+    })()}
+
     ${exercises.length ? `
+    <div class="mono small" style="text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim);margin:1.2rem 0 0.5rem;">Exercise Library</div>
     <div class="card">
       <button class="history-day-header" id="exercisesSectionToggle" aria-expanded="${liftExercisesSectionExpanded}">
         <span class="chevron ${liftExercisesSectionExpanded ? 'expanded' : ''}">▸</span>
@@ -13604,74 +13675,8 @@ function renderLiftLog(panel) {
     </div>` : ''}
   `;
 
-  const liftTrainingSubTabHtml = `
-      ${todaysFocusHtml()}
-      ${planSummaryCardHtml()}
-      ${blockBuilderSummaryCardHtml()}
-      ${weeklyHardSetsHtml(lifts)}
-      ${muscleMapHtml(lifts)}
-
-      <div class="stat-grid-2">
-        <div class="stat-card-sm">
-          <h3>Bodyweight</h3>
-          <div class="stat-num">${latestBodyweightEntry(state.weightLog) ? toDisplayWeight(latestBodyweightEntry(state.weightLog).weight_lb, 1).value : '—'} <span class="muted small">${weightUnitLabel()}</span></div>
-          <div class="muted small">${latestBodyweightEntry(state.weightLog) ? latestBodyweightEntry(state.weightLog).logged_date : 'no entries yet'}</div>
-        </div>
-        <div class="stat-card-sm">
-          <h3>Lifts Logged</h3>
-          <div class="stat-num">${lifts.length}</div>
-          <div class="muted small">${Object.keys(prs).length} exercises tracked</div>
-        </div>
-        <div class="stat-card-sm">
-          <h3>Career Volume</h3>
-          <div class="stat-num">${toDisplayWeight(lifts.reduce((sum, l) => sum + l.weight * totalReps(l), 0), 0).value.toLocaleString()} <span class="muted small">${weightUnitLabel()}</span></div>
-          ${volumeFunFact(lifts.reduce((sum, l) => sum + l.weight * totalReps(l), 0)) ? `<div class="muted small" style="color:var(--accent);">${esc(volumeFunFact(lifts.reduce((sum, l) => sum + l.weight * totalReps(l), 0)))}</div>` : ''}
-        </div>
-      </div>
-
-      ${(() => {
-        const prList = Object.values(prs).sort((a, b) => b.date.localeCompare(a.date));
-        if (!prList.length) return '';
-        return `
-      <div>
-        <h3 style="margin:0 0 0.5rem;">Personal records</h3>
-        <div style="display:flex;gap:0.75rem;overflow-x:auto;padding-bottom:0.4rem;">
-          ${prList.map((pr) => {
-            const history = lifts.filter((l) => l.exercise === pr.exercise).sort((a, b) => a.date.localeCompare(b.date));
-            return `
-            <div class="card" style="min-width:150px;flex-shrink:0;margin-bottom:0;cursor:pointer;" data-pr-open="${esc(pr.exercise)}">
-              <div style="font-size:0.85rem;font-weight:600;color:var(--accent);margin-bottom:0.25rem;">${esc(pr.exercise)}</div>
-              <div class="stat-num" style="font-size:1.2rem;">${toDisplayWeight(pr.weight).value} <span class="muted small">${weightUnitLabel()}</span></div>
-              <div class="muted small">${pr.date}</div>
-              ${history.length > 1 ? `<div style="margin-top:0.35rem;">${miniLineSvg(history.map((l) => l.weight), 130, 32)}</div>` : ''}
-            </div>`;
-          }).join('')}
-        </div>
-      </div>`;
-      })()}
-      ${(() => {
-        const recent = [...lifts].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
-        if (!recent.length) return '';
-        return `
-      <div>
-        <h3 style="margin:0 0 0.5rem;">Recent sessions</h3>
-        <div class="card" style="padding:0;">
-          ${recent.map((l) => `
-            <div class="log-row">
-              <span>${esc(l.exercise)}</span>
-              <span class="mono muted">${toDisplayWeight(l.weight).value}${weightUnitLabel()} · ${repsDisplay(l)} · ${l.date}</span>
-            </div>`).join('')}
-        </div>
-      </div>`;
-      })()}
-    ${lifts.length === 0 ? `
-    <div class="card">
-      <p class="muted" style="text-align:center;">No lifts logged yet — log your first one above to start tracking PRs, volume, and your muscle map.</p>
-    </div>` : ''}
-  `;
-
   panel.innerHTML = `
-    <div class="pagehead"><div class="pagetitle">${liftsSubTab === 'training' ? 'Training' : "Today's Lift"}</div></div>
+    <div class="pagehead"><div class="pagetitle">Lifting</div></div>
     ${prBanner ? `
     <div class="card pr-banner">
       <div class="small">🔥 New PR — <strong>${esc(prBanner.exercise)}</strong> at <span class="mono" style="color:var(--accent);">${toDisplayWeight(prBanner.weight).value} ${weightUnitLabel()}</span> · +${toDisplayWeight(prBanner.improvement, 1).value} ${weightUnitLabel()} over your previous best</div>
@@ -13679,11 +13684,7 @@ function renderLiftLog(panel) {
     </div>` : ''}
     ${cueCardBanner ? cueCardHtml(cueCardBanner) : ''}
     ${staleSessionPromptHtml()}
-    <div class="sub-nav">
-      <button class="btn btn-sm ${liftsSubTab === 'log' ? 'btn-primary' : ''}" data-sub="log">Log</button>
-      <button class="btn btn-sm ${liftsSubTab === 'training' ? 'btn-primary' : ''}" data-sub="training">Training</button>
-    </div>
-    ${liftsSubTab === 'log' ? liftLogSubTabHtml : liftTrainingSubTabHtml}
+    ${liftsHomeHtml}
   `;
 
   if (preservedExerciseWrap) $('#liftExerciseWrap', panel)?.replaceWith(preservedExerciseWrap);
@@ -13693,10 +13694,6 @@ function renderLiftLog(panel) {
   wireSplitEvents(panel);
   wirePlanSummaryEvents(panel);
   wireBlockBuilderSummaryEvents(panel);
-  $$('[data-sub]', panel).forEach((btn) => btn.addEventListener('click', () => {
-    liftsSubTab = btn.dataset.sub;
-    renderLiftsTab();
-  }));
   $$('[data-pr-open]', panel).forEach((card) => card.addEventListener('click', () => {
     liftsSelectedExercise = card.dataset.prOpen;
     liftHistoryEditingId = null;
@@ -19061,7 +19058,7 @@ function renderProgressTab() {
   const topInsight = $('#topInsightCard', panel);
   if (topInsight) topInsight.addEventListener('click', () => { progressOverviewTab = 'insights'; renderProgressTab(); });
 
-  const openLiftsTraining = () => { liftsSubTab = 'training'; renderLiftsTab(); setActiveTab('lifts'); };
+  const openLiftsTraining = () => { renderLiftsTab(); setActiveTab('lifts'); };
   const muscleMapRow = $('#progressMuscleMapRow', panel);
   if (muscleMapRow) muscleMapRow.addEventListener('click', openLiftsTraining);
   const plansRow = $('#progressPlansBlocksRow', panel);
