@@ -39,7 +39,7 @@
     <li><strong>AI-related content</strong>: text descriptions and photos you submit for macro estimation, questions you ask Ask AI, and — after you end a workout — a summary of that session's lifts plus light recent nutrition context (used to generate your post-workout Session Analysis) are sent to a third-party AI provider (Anthropic), via our server, never directly from your device, to generate a response. We don't use this content to train models. This only happens after you explicitly agree to it in the app's AI consent screen, and only while you have an active subscription — you can withdraw this consent at any time from Profile, which turns these features back off.</li>
     <li><strong>Basic usage counters</strong>: a per-day count of AI calls per account, used only to enforce daily usage limits.</li>
     <li><strong>Referral and friend codes</strong>: your referral code, and — if you choose to add a friend or accept a friend request — the resulting connection between your account and theirs.</li>
-    <li><strong>Purchase records (iOS)</strong>: if you subscribe from the iOS app, Krafft logs the resulting Stripe checkout session and subscription id against your account, so purchases made outside Apple's in-app purchase system can be reported to Apple as required.</li>
+    <li><strong>Purchase records (iOS)</strong>: if you subscribe from the iOS app, Apple's in-app purchase system handles the transaction, and Krafft logs the resulting subscription status against your account via RevenueCat, a subscription-management service, so your Pro access stays in sync.</li>
   </ul>
 
   <h1>2. What we don't do</h1>
@@ -71,7 +71,8 @@
     <li><strong>Supabase</strong> — hosts our database and handles authentication.</li>
     <li><strong>Netlify</strong> — hosts the app and serverless functions.</li>
     <li><strong>Anthropic</strong> — processes AI-estimation and Ask AI requests, only after you've consented and only on the paid tier.</li>
-    <li><strong>Stripe</strong> — processes subscription payments, including purchases made from the iOS app via the external website checkout. We never see or store your card details; Stripe shares back only what we need to manage your subscription.</li>
+    <li><strong>Stripe</strong> — processes subscription payments made on the web. We never see or store your card details; Stripe shares back only what we need to manage your subscription.</li>
+    <li><strong>Apple / RevenueCat</strong> — process and manage subscription payments made from the iOS app. Apple handles the charge itself using your Apple ID's payment method; RevenueCat keeps your subscription status in sync with Krafft. We never see or store your card details.</li>
   </ul>
   <p>We don't add analytics or advertising trackers beyond what's needed to run the app.</p>
 
@@ -79,8 +80,7 @@
   <p>We may update this Privacy Policy as the app changes. Material changes will be noted with an updated "Last updated" date above.</p>
 
   <h1>8. Contact</h1>
-  <p>Questions about this policy or a data-deletion request can be directed to <a href="mailto:odoglusk+platedsupport@gmail.com">odoglusk+platedsupport@gmail.com</a>.</p>
-  <div class="flag"><strong>[REVIEW BEFORE PUBLISH]</strong> Confirm this is the contact address you want published — it's reused from the app's existing in-app support link, not a new placeholder.</div>
+  <p>Questions about this policy or a data-deletion request can be directed to <a href="mailto:odoglusk+krafftsupport@gmail.com">odoglusk+krafftsupport@gmail.com</a>.</p>
 
   <a class="back" href="index.html">&larr; Back to Krafft</a>
 </div>
