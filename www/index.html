@@ -6396,7 +6396,7 @@ let voiceAwaitingCommand = false; // true right after an isolated "<name>" got a
 let voiceAwaitingCommandTimer = null;
 let voiceSilenceTimer = null;
 let voiceNamingPromptOpen = false;
-let voiceNamingDraft = 'Atlas';
+let voiceNamingDraft = 'Krafft';
 
 // Neural-sphere orb (dependency-free canvas, from the orb spec). The
 // canvas element and its orb instance are created at most once per page
@@ -6571,10 +6571,12 @@ function renderVoiceCard() {
 // is never torn down by these frequent swaps.
 function voiceCardBodyHtml() {
   const name = voiceAssistantName();
-  const placeholderExample = name ? `"${name}, I had three eggs and toast."` : '"Atlas, I had three eggs and toast."';
+  const placeholderExample = name ? `"${name}, I had three eggs and toast."` : '"Krafft, I had three eggs and toast."';
   return `<div id="voiceCardBody">
     <div class="voice-status-row">
-      ${voiceListening ? `<span class="voice-listening-indicator">Listening</span>` : `<span class="muted small">Tap the orb, then say ${placeholderExample}</span>`}
+      ${voicePhase === 'thinking'
+        ? `<span class="muted small"><span class="spinner spinner-sm"></span>Thinking…</span>`
+        : voiceListening ? `<span class="voice-listening-indicator">Listening</span>` : `<span class="muted small">Tap the orb, then say ${placeholderExample}</span>`}
       <div class="voice-transcript">${esc(voiceTranscript)}</div>
     </div>
     ${voiceConfirmation ? `<div class="voice-confirmation">${esc(voiceConfirmation)}${voiceLastCommitted ? ` <button class="btn-link" id="voiceUndoBtn">Undo that</button>` : ''}</div>` : ''}
@@ -6604,7 +6606,7 @@ function voiceCardHtml() {
     return `<div class="card voice-card">
       <h3>Name your voice assistant</h3>
       <p class="muted small">Pick a name you'll say every time you want to log hands-free — something you don't say very often works best, especially if it's two or more syllables.</p>
-      <div class="field"><input class="input" id="voiceNameInput" value="${esc(voiceNamingDraft)}" maxlength="20" placeholder="e.g. Atlas"></div>
+      <div class="field"><input class="input" id="voiceNameInput" value="${esc(voiceNamingDraft)}" maxlength="20" placeholder="e.g. Krafft"></div>
       <button class="btn btn-primary" id="voiceNameSaveBtn">Save name</button>
     </div>`;
   }
@@ -6632,7 +6634,7 @@ function wireVoiceCard(panel) {
   if (nameHeading && !nameHeading.dataset.voiceWired) {
     nameHeading.dataset.voiceWired = '1';
     nameHeading.addEventListener('click', () => {
-      voiceNamingDraft = voiceAssistantName() || 'Atlas';
+      voiceNamingDraft = voiceAssistantName() || 'Krafft';
       voiceNamingPromptOpen = true;
       renderDashboard();
     });
@@ -6651,7 +6653,7 @@ function wireVoiceCard(panel) {
 
   const orbBtn = $('#voiceOrbBtn', panel);
   const toggleListening = () => {
-    if (!voiceAssistantName()) { voiceNamingDraft = 'Atlas'; voiceNamingPromptOpen = true; renderDashboard(); return; }
+    if (!voiceAssistantName()) { voiceNamingDraft = 'Krafft'; voiceNamingPromptOpen = true; renderDashboard(); return; }
     if (voiceListening) {
       voiceListening = false;
       voiceSpeech.stop();
@@ -9029,7 +9031,7 @@ function renderProfile() {
     <div class="card">
       <h3>Voice Logger</h3>
       <div class="field"><label>Assistant's name</label>
-        <input class="input" id="voice_settings_name" value="${esc(p.voice_assistant_name || '')}" maxlength="20" placeholder="e.g. Atlas">
+        <input class="input" id="voice_settings_name" value="${esc(p.voice_assistant_name || '')}" maxlength="20" placeholder="e.g. Krafft">
         <p class="muted small" style="margin-top:0.3rem;">2-20 characters: letters, numbers, spaces, hyphens, apostrophes. This is the wake word — a name you rarely say otherwise, ideally two or more syllables, works best.</p>
       </div>
       <button class="btn btn-sm" id="voice_settings_name_save">Save name</button>
@@ -9267,7 +9269,7 @@ function renderProfile() {
     <div class="card">
       <h3>Voice Logger</h3>
       <div class="field"><label>Assistant's name</label>
-        <input class="input" id="voice_settings_name" value="${esc(p.voice_assistant_name || '')}" maxlength="20" placeholder="e.g. Atlas">
+        <input class="input" id="voice_settings_name" value="${esc(p.voice_assistant_name || '')}" maxlength="20" placeholder="e.g. Krafft">
         <p class="muted small" style="margin-top:0.3rem;">2-20 characters: letters, numbers, spaces, hyphens, apostrophes. This is the wake word — a name you rarely say otherwise, ideally two or more syllables, works best.</p>
       </div>
       <button class="btn btn-sm" id="voice_settings_name_save">Save name</button>
