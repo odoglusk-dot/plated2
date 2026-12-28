@@ -2861,9 +2861,11 @@ function renderPaywallScreen(sub, contextLine) {
   if (canShowIosUpgrade()) {
     subscribeBtn.classList.remove('hidden');
     subscribeBtn.disabled = false;
-    // Neutral wording on iOS — no "subscribe"/"buy" framing in the app
-    // itself, since the actual purchase happens on the website.
-    subscribeBtn.textContent = IS_IOS_APP ? 'Continue to krafft.app to upgrade' : 'Start 7-Day Free Trial';
+    // Same label on both platforms: iOS now purchases natively via
+    // RevenueCat (purchaseProViaRevenueCat applies the trial automatically
+    // through Apple's introductory-offer config), so there's no more
+    // "leaves the app" distinction to call out here.
+    subscribeBtn.textContent = 'Start 7-Day Free Trial';
   } else {
     // IOS_EXTERNAL_PURCHASE_ENABLED is off: no path to purchase from here
     // at all — show status only, per the App Store readiness batch.
@@ -3191,7 +3193,7 @@ function renderObPlanScreen(el) {
       <div class="card"><div class="mono">Fat</div><b>${fatG} g</b></div>
     </div>
     ${targetCardHtml}
-    <div class="card"><div class="mono">Training</div><div style="font-weight:500;margin-top:0.2rem;">Add a workout later from Today</div></div>
+    <div class="card"><div class="mono">Training</div><div style="font-weight:500;margin-top:0.2rem;">Log lifts anytime from the Lifting tab — PRs, volume, and splits tracked automatically</div></div>
     <div class="ob-grow"></div>
     <button type="button" class="btn btn-primary btn-block" id="obPlanContinueBtn">Looks good</button>
     <button type="button" class="btn btn-ghost btn-block" id="obPlanAdjustBtn">Adjust numbers</button>
@@ -7479,7 +7481,7 @@ function barcodeResultCardHtml(result) {
       <p class="muted small">Confirm this matches the serving you actually had — adjust any field before logging.</p>
       <div class="row">
         <button class="btn btn-primary" id="logBarcodeBtn">Log It</button>
-        <button class="btn" id="favBarcodeBtn">Save to Quick Add</button>
+        <button class="btn" id="favBarcodeBtn">Save as Favorite</button>
         <button class="btn btn-ghost" id="rescanBarcodeBtn">Scan Another</button>
       </div>
     </div>`;
@@ -7901,7 +7903,7 @@ function exportHistoryCsv() {
   const blob = new Blob([csv], { type: 'text/csv' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url; a.download = `plated-history-${localDateStr()}.csv`;
+  a.href = url; a.download = `krafft-history-${localDateStr()}.csv`;
   document.body.appendChild(a); a.click(); a.remove();
   URL.revokeObjectURL(url);
 }
@@ -8068,10 +8070,6 @@ function weightChartSvg(sorted) {
 // SUPPLEMENTS TAB
 // ══════════════════════════════════════════════════════════════════
 const EVIDENCE_RATING_COLORS = { Strong: 'var(--success)', Moderate: 'var(--accent)', Limited: '#B08D52', Weak: 'var(--text-dim)' };
-// Session-only — which supplement cards have their "Source" note expanded.
-// Not user data worth a database column, same as citationExpanded.
-const supplementSourceExpanded = new Set();
-
 function renderSupplements() {
   const panel = $('#panel-supplements');
   panel.innerHTML = `
@@ -8110,10 +8108,6 @@ function renderSupplements() {
             <span class="badge" style="background:${EVIDENCE_RATING_COLORS[s.evidenceRating]};color:#fff;">${esc(s.evidenceRating)} evidence</span>
           </div>
           <p style="margin:0 0 0.5rem;font-size:0.88rem;">${esc(s.whatFor)}</p>
-          <div style="margin-bottom:0.6rem;">
-            <button class="btn-link" data-supplement-source="${esc(s.name)}">${supplementSourceExpanded.has(s.name) ? 'Hide source' : 'Source'}</button>
-            ${supplementSourceExpanded.has(s.name) ? `<p class="muted small" style="margin-top:0.3rem;">Not yet backed by a specific verified citation — flagged for review before this evidence rating ships as a sourced claim. Treat it as general information, not medical advice, either way.</p>` : ''}
-          </div>
           ` : ''}
           <strong style="font-size:0.85rem;color:var(--success);">Benefits</strong>
           <ul style="margin:0.3rem 0 0.7rem 1.1rem; font-size:0.88rem;">${s.benefits.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>
@@ -8140,11 +8134,6 @@ function renderSupplements() {
     await supabase.from('supplement_logs').delete().eq('id', btn.dataset.supDel);
     await loadSupplementLogs();
     renderAll();
-  }));
-  $$('[data-supplement-source]', panel).forEach((btn) => btn.addEventListener('click', () => {
-    const name = btn.dataset.supplementSource;
-    if (supplementSourceExpanded.has(name)) supplementSourceExpanded.delete(name); else supplementSourceExpanded.add(name);
-    renderSupplements();
   }));
 }
 
@@ -8182,7 +8171,17 @@ function renderMeals() {
 // ══════════════════════════════════════════════════════════════════
 // ASK YOUR DATA TAB
 // ══════════════════════════════════════════════════════════════════
-let askMessages = [];
+// Persisted locally (not worth a database table for a client-side
+// convenience) so leaving the Ask tab or restarting the app doesn't
+// silently wipe the conversation — that read as a bug, not a fresh start.
+const ASK_MESSAGES_STORAGE_KEY = 'krafft_ask_messages';
+function loadAskMessages() {
+  try { return JSON.parse(localStorage.getItem(ASK_MESSAGES_STORAGE_KEY) || '[]'); } catch (e) { return []; }
+}
+function saveAskMessages() {
+  try { localStorage.setItem(ASK_MESSAGES_STORAGE_KEY, JSON.stringify(askMessages.slice(-40))); } catch (e) {}
+}
+let askMessages = loadAskMessages();
 
 function renderAsk() {
   const panel = $('#panel-ask');
@@ -8245,6 +8244,7 @@ async function handleAsk() {
   if (!(await requireAiConsent())) return;
   $('#askError').textContent = '';
   askMessages.push({ role: 'user', text: question });
+  saveAskMessages();
   renderAsk();
   input.value = '';
   const btn = $('#askBtn'); if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner spinner-sm"></span>Thinking…'; }
@@ -8254,6 +8254,7 @@ async function handleAsk() {
     const result = await callFunction('ask-data', { question, dataSummary });
     state.aiRemaining = result.remaining;
     askMessages.push({ role: 'assistant', text: result.answer });
+    saveAskMessages();
     renderAsk();
   } catch (err) {
     if (err.upgradeRequired) {
@@ -8911,9 +8912,9 @@ function tierStatusCardHtml() {
     <span class="badge ${pro ? 'on' : ''}">${pro ? '⭐ Krafft Pro' : '🔓 Free Tier'}</span>
     <p class="muted" style="margin-top:0.5rem;">${subscriptionStatusLabel(state.subscription)}</p>
     ${pro
-      ? `<button class="btn" id="manage_subscription_btn">Manage Subscription</button><button class="btn btn-ghost btn-sm" id="cancel_subscription_btn" style="display:block;margin-top:0.5rem;">Cancel Subscription</button>`
+      ? `<button class="btn" id="manage_subscription_btn">Manage Subscription</button>${IS_IOS_APP ? '' : `<button class="btn btn-ghost btn-sm" id="cancel_subscription_btn" style="display:block;margin-top:0.5rem;">Cancel Subscription</button>`}`
       : canShowIosUpgrade()
-        ? `<button class="btn btn-primary" id="upgrade_tier_btn">${IS_IOS_APP ? 'Continue to krafft.app to upgrade' : 'Upgrade — Unlock AI Features'}</button>`
+        ? `<button class="btn btn-primary" id="upgrade_tier_btn">Upgrade — Unlock AI Features</button>`
         : ''}
     <p class="muted" style="font-size:0.8rem;margin-top:0.75rem;">Questions about a charge? <a href="mailto:${SUPPORT_EMAIL}?subject=Krafft%20billing%20question">Contact us</a> before disputing with your bank — we're happy to help directly.</p>
     <p class="muted small" style="margin-top:0.5rem;">Krafft is for tracking and education, not medical advice.</p>
